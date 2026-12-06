@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CERBERUS bass plugin</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0d0c0f}
+a{color:#c9c3d6}a:hover{color:#ffffff}
+.cb button,.cb label{font-family:inherit}
+.cb button:focus-visible,.cb label:focus-within{outline:2px solid #c9c3d6;outline-offset:2px}
+.cb .ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cb button:not(:disabled):hover,.cb label:hover{filter:brightness(1.2)}
+</style>
+</helmet>
+<div class="cb" style="width: 1140px; height: 800px; background: #161519; color: #ece9f2; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden; user-select: none; position: relative">
+<sc-if value="{{anyMenu}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Close menu" onClick="{{closeMenus}}" style="position: absolute; left: 0; top: 0; width: 1140px; height: 800px; z-index: 10; background: transparent; border: none; padding: 0; cursor: default"></button></sc-if>
+<sc-if value="{{toast}}" hint-placeholder-val="{{ false }}"><div role="status" style="position: absolute; left: 50%; top: 196px; transform: translateX(-50%); z-index: 40; background: #2a292e; border: 1px solid #3d3c44; border-radius: 8px; padding: 10px 16px; font-size: 13px; color: #ece9f2; box-shadow: 0 12px 30px rgba(0,0,0,.5); white-space: nowrap">{{toastTxt}}</div></sc-if>
+
+<nav aria-label="Pages" style="height: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: 18px; position: relative">
+<sc-for list="{{pages}}" as="pg" hint-placeholder-count="2">
+<button type="button" aria-label="{{pg.aria}}" aria-pressed="{{pg.pr}}" onClick="{{pg.pick}}" style="width: 44px; height: 42px; border: none; background: transparent; padding: 0; cursor: pointer; color: {{pg.fg}}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px">
+<sc-if value="{{pg.wave}}" hint-placeholder-val="{{ true }}"><svg width="24" height="22" viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5 C5 5 6 3 8 3 C11 3 11 19 14 19 C16 19 17 17 22 17"></path></svg></sc-if>
+<sc-if value="{{pg.cab}}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="9.5"></circle><circle cx="11" cy="11" r="4"></circle></svg></sc-if>
+<span style="width: 4px; height: 4px; border-radius: 2px; background: {{pg.dot}}"></span>
+</button>
+</sc-for>
+<sc-if value="{{isApp}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Audio settings" title="Audio settings" onClick="{{audioSettings}}" style="position: absolute; right: 16px; top: 7px; width: 32px; height: 30px; border: none; background: transparent; color: #a9a5b3; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg></button></sc-if>
+</nav>
+
+<header style="margin: 0 10px; height: 108px; flex-shrink: 0; background: #1f1e22; border-radius: 8px; display: flex; align-items: center; gap: 34px; padding: 0 24px; box-sizing: border-box; position: relative; z-index: {{hdrZ}}">
+<div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0">
+<div aria-hidden="true" style="width: 5px; height: 64px; background: #0f0e12; border-radius: 3px; position: relative; overflow: hidden"><div style="position: absolute; left: 0; right: 0; bottom: 0; height: {{mIn}}px; background: #ece9f2; border-radius: 3px"></div></div>
+<sc-for list="{{hdrL}}" as="k" hint-placeholder-count="2">
+<div style="width: 84px; display: flex; flex-direction: column; align-items: center; gap: 4px">
+<div style="height: 16px; display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: .08em; color: #d6d2de">
+<span>{{k.label}}</span>
+<sc-if value="{{k.tog}}" hint-placeholder-val="{{ false }}"><button type="button" role="switch" aria-checked="{{k.t.onS}}" aria-label="{{k.t.aria}}" onClick="{{k.t.flip}}" style="width: 28px; height: 15px; border-radius: 8px; border: 1px solid {{k.t.bd}}; background: {{k.t.bg}}; position: relative; padding: 0; cursor: pointer; flex-shrink: 0; box-sizing: border-box"><span style="position: absolute; top: 2px; left: {{k.t.x}}px; width: 9px; height: 9px; border-radius: 5px; background: {{k.t.dot}}"></span></button></sc-if>
+</div>
+<button type="button" aria-label="{{k.aria}}" onPointerDown="{{k.down}}" onKeyDown="{{k.key}}" onDoubleClick="{{k.reset}}" style="width: 56px; height: 56px; padding: 0; border: none; background: transparent; cursor: ns-resize; touch-action: none; border-radius: 28px; opacity: {{k.op}}"><svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true" style="display: block; pointer-events: none"><path d="M12.44 43.56A22 22 0 1 1 43.56 43.56" fill="none" stroke="#3a3940" stroke-width="2.5" stroke-linecap="round"></path><path d="{{k.arc}}" fill="none" stroke="#ece9f2" stroke-width="2.5" stroke-linecap="round"></path><circle cx="28" cy="28" r="17" fill="#29282d" stroke="#3d3c43" stroke-width="1"></circle><circle cx="28" cy="28" r="13.5" fill="#202024"></circle><line x1="28" y1="27" x2="28" y2="13" stroke="#f4f2f8" stroke-width="2.2" stroke-linecap="round" transform="{{k.rot}}"></line></svg></button>
+<div style="font-size: 11.5px; font-weight: 500; color: #ece9f2; font-variant-numeric: tabular-nums; opacity: {{k.op}}">{{k.val}}</div>
+</div>
+</sc-for>
+</div>
+
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; position: relative; padding: 0 20px">
+<div style="height: 22px; display: flex; align-items: center; gap: 4px">
+<button type="button" aria-label="Previous preset" onClick="{{prevP}}" style="width: 28px; height: 22px; border: none; background: transparent; color: #a9a5b3; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"></path><path d="M11 6l-6 6 6 6"></path></svg></button>
+<button type="button" aria-label="Next preset" onClick="{{nextP}}" style="width: 28px; height: 22px; border: none; background: transparent; color: #a9a5b3; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M13 6l6 6-6 6"></path></svg></button>
+<div style="flex: 1"></div>
+<button type="button" onClick="{{del}}" disabled="{{delOff}}" title="{{delTip}}" style="height: 22px; padding: 0 8px; border: none; background: transparent; color: {{delFg}}; font-size: 11px; font-weight: 600; letter-spacing: .08em; cursor: pointer">{{delTxt}}</button>
+<button type="button" onClick="{{save}}" disabled="{{saveOff}}" title="{{saveTip}}" style="height: 22px; padding: 0 8px; border: none; background: transparent; color: {{saveFg}}; font-size: 11px; font-weight: 600; letter-spacing: .08em; cursor: pointer">{{saveTxt}}</button>
+<button type="button" onClick="{{saveAs}}" style="height: 22px; padding: 0 8px; border: none; background: transparent; color: #ece9f2; font-size: 11px; font-weight: 600; letter-spacing: .08em; cursor: pointer">SAVE AS...</button>
+<button type="button" aria-label="More preset options" aria-expanded="{{moreS}}" onClick="{{toggleMore}}" style="width: 22px; height: 22px; border: none; background: transparent; color: #a9a5b3; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center"><svg width="4" height="14" viewBox="0 0 4 14" aria-hidden="true"><circle cx="2" cy="2" r="1.5" fill="currentColor"></circle><circle cx="2" cy="7" r="1.5" fill="currentColor"></circle><circle cx="2" cy="12" r="1.5" fill="currentColor"></circle></svg></button>
+</div>
+<sc-if value="{{naming}}" hint-placeholder-val="{{ false }}">
+<div style="height: 40px; display: flex; gap: 6px">
+<input type="text" ref="{{nameRef}}" value="{{nameVal}}" onChange="{{onName}}" onKeyDown="{{nameKey}}" aria-label="Preset name" placeholder="Preset name" style="flex: 1; min-width: 0; height: 40px; background: #2a292e; border: 1px solid #6d6a76; border-radius: 6px; padding: 0 14px; color: #ece9f2; font-family: inherit; font-size: 13.5px; outline: none; box-sizing: border-box">
+<button type="button" onClick="{{commitName}}" style="height: 40px; padding: 0 16px; border-radius: 6px; border: none; background: #ece9f2; color: #1a191d; font-size: 11px; font-weight: 700; letter-spacing: .08em; cursor: pointer; flex-shrink: 0">SAVE</button>
+<button type="button" onClick="{{cancelName}}" style="height: 40px; padding: 0 12px; border-radius: 6px; border: none; background: transparent; color: #a9a5b3; font-size: 11px; font-weight: 600; letter-spacing: .08em; cursor: pointer; flex-shrink: 0">CANCEL</button>
+</div>
+</sc-if>
+<sc-if value="{{notNaming}}" hint-placeholder-val="{{ true }}"><button type="button" aria-haspopup="listbox" aria-expanded="{{menuS}}" onClick="{{toggleMenu}}" style="height: 40px; background: #2a292e; border: none; border-radius: 6px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 14px; color: #ece9f2; font-size: 13.5px; font-weight: 500; cursor: pointer; box-sizing: border-box"><span class="ell">{{presetName}}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#a9a5b3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button></sc-if>
+<sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
+<div role="listbox" aria-label="Presets" style="position: absolute; top: 78px; left: 20px; right: 20px; background: #232227; border: 1px solid #36353c; border-radius: 8px; padding: 6px; box-shadow: 0 18px 40px rgba(0,0,0,.6); display: flex; flex-direction: column; gap: 1px; z-index: 30">
+<div style="padding: 6px 10px 4px; font-size: 10.5px; font-weight: 600; letter-spacing: .1em; color: #8d8996">FACTORY</div>
+<sc-for list="{{factory}}" as="pr" hint-placeholder-count="9"><button type="button" role="option" aria-selected="{{pr.sel}}" onClick="{{pr.pick}}" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; background: {{pr.bg}}; border: none; border-radius: 5px; padding: 7px 10px; color: #ece9f2; font-size: 13px; font-weight: 500; cursor: pointer; text-align: left"><span>{{pr.n}}</span><span style="font-size: 12px; color: #a9a5b3">{{pr.d}}</span></button></sc-for>
+<sc-if value="{{hasUser}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 8px 10px 4px; font-size: 10.5px; font-weight: 600; letter-spacing: .1em; color: #8d8996; border-top: 1px solid #34333a; margin-top: 4px">USER</div>
+<sc-for list="{{userList}}" as="pr" hint-placeholder-count="1"><button type="button" role="option" aria-selected="{{pr.sel}}" onClick="{{pr.pick}}" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; background: {{pr.bg}}; border: none; border-radius: 5px; padding: 7px 10px; color: #ece9f2; font-size: 13px; font-weight: 500; cursor: pointer; text-align: left"><span>{{pr.n}}</span></button></sc-for>
+</sc-if>
+</div>
+</sc-if>
+<sc-if value="{{more}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; top: 28px; right: 20px; width: 190px; background: #232227; border: 1px solid #36353c; border-radius: 8px; padding: 6px; box-shadow: 0 18px 40px rgba(0,0,0,.6); z-index: 30">
+<sc-if value="{{isUser}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{rename}}" style="width: 100%; background: transparent; border: none; border-radius: 5px; padding: 8px 10px; color: #ece9f2; font-size: 13px; text-align: left; cursor: pointer">Rename preset</button></sc-if>
+<button type="button" onClick="{{initP}}" style="width: 100%; background: transparent; border: none; border-radius: 5px; padding: 8px 10px; color: #ece9f2; font-size: 13px; text-align: left; cursor: pointer">Initialize preset</button>
+</div>
+</sc-if>
+</div>
+
+<div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0">
+<sc-for list="{{hdrR}}" as="k" hint-placeholder-count="1">
+<div style="width: 84px; display: flex; flex-direction: column; align-items: center; gap: 4px">
+<div style="height: 16px; display: flex; align-items: center; font-size: 11px; font-weight: 600; letter-spacing: .08em; color: #d6d2de"><span>{{k.label}}</span></div>
+<button type="button" aria-label="{{k.aria}}" onPointerDown="{{k.down}}" onKeyDown="{{k.key}}" onDoubleClick="{{k.reset}}" style="width: 56px; height: 56px; padding: 0; border: none; background: transparent; cursor: ns-resize; touch-action: none; border-radius: 28px"><svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true" style="display: block; pointer-events: none"><path d="M12.44 43.56A22 22 0 1 1 43.56 43.56" fill="none" stroke="#3a3940" stroke-width="2.5" stroke-linecap="round"></path><path d="{{k.arc}}" fill="none" stroke="#ece9f2" stroke-width="2.5" stroke-linecap="round"></path><circle cx="28" cy="28" r="17" fill="#29282d" stroke="#3d3c43" stroke-width="1"></circle><circle cx="28" cy="28" r="13.5" fill="#202024"></circle><line x1="28" y1="27" x2="28" y2="13" stroke="#f4f2f8" stroke-width="2.2" stroke-linecap="round" transform="{{k.rot}}"></line></svg></button>
+<div style="font-size: 11.5px; font-weight: 500; color: #ece9f2; font-variant-numeric: tabular-nums">{{k.val}}</div>
+</div>
+</sc-for>
+<div aria-hidden="true" style="display: flex; gap: 3px">
+<div style="width: 5px; height: 64px; background: #0f0e12; border-radius: 3px; position: relative; overflow: hidden"><div style="position: absolute; left: 0; right: 0; bottom: 0; height: {{mOutL}}px; background: #ece9f2; border-radius: 3px"></div></div>
+<div style="width: 5px; height: 64px; background: #0f0e12; border-radius: 3px; position: relative; overflow: hidden"><div style="position: absolute; left: 0; right: 0; bottom: 0; height: {{mOutR}}px; background: #ece9f2; border-radius: 3px"></div></div>
+</div>
+</div>
+</header>
+
+<div style="height: 32px; flex-shrink: 0; position: relative">
+<div style="position: absolute; left: 50%; top: 0; transform: translateX(-50%); width: 300px; height: 26px; background: #1f1e22; clip-path: polygon(0 0, 100% 0, 93% 100%, 7% 100%); display: flex; align-items: center; justify-content: center">
+<h1 style="margin: 0 -0.9em 0 0; font-size: 11px; font-weight: 600; letter-spacing: .9em; color: #8d8996">CERBERUS</h1>
+</div>
+<sc-if value="{{isTone}}" hint-placeholder-val="{{ true }}">
+<div style="position: absolute; right: 22px; top: 8px; display: flex; align-items: center; gap: 8px"><span style="font-size: 10.5px; font-weight: 600; letter-spacing: .08em; color: #a9a5b3">SHOW SPECTRUM ANALYZER</span><button type="button" role="switch" aria-checked="{{anT.onS}}" aria-label="{{anT.aria}}" onClick="{{anT.flip}}" style="width: 28px; height: 15px; border-radius: 8px; border: 1px solid {{anT.bd}}; background: {{anT.bg}}; position: relative; padding: 0; cursor: pointer; flex-shrink: 0; box-sizing: border-box"><span style="position: absolute; top: 2px; left: {{anT.x}}px; width: 9px; height: 9px; border-radius: 5px; background: {{anT.dot}}"></span></button></div>
+</sc-if>
+</div>
+
+<section aria-label="{{midAria}}" style="height: 436px; flex-shrink: 0; position: relative; background: #232227; overflow: hidden">
+<sc-if value="{{isTone}}" hint-placeholder-val="{{ true }}">
+<div data-graph="1" style="position: absolute; left: 0; top: 0; width: 1140px; height: 436px">
+<svg width="1140" height="436" viewBox="0 0 1140 436" aria-hidden="true" style="position: absolute; left: 0; top: 0; display: block; pointer-events: none">
+<path d="{{gridMinor}}" stroke="#2a292f" stroke-width="1" fill="none"></path>
+<path d="{{gridH}}" stroke="#2a292f" stroke-width="1" fill="none"></path>
+<path d="{{gridMajor}}" stroke="#323138" stroke-width="1" fill="none"></path>
+<path d="{{anFill}}" fill="#ffffff" fill-opacity="0.085"></path>
+<path d="{{bLow}}" fill="none" stroke="#7a7683" stroke-width="1.4" stroke-opacity="{{oL}}"></path>
+<path d="{{bMid}}" fill="none" stroke="#7a7683" stroke-width="1.4" stroke-opacity="{{oM}}"></path>
+<path d="{{bHigh}}" fill="none" stroke="#7a7683" stroke-width="1.4" stroke-opacity="{{oH}}"></path>
+<path d="{{bSum}}" fill="none" stroke="#f2f0f5" stroke-width="2"></path>
+</svg>
+<sc-for list="{{fLabels}}" as="fl" hint-placeholder-count="14"><span style="position: absolute; top: 412px; left: {{fl.x}}px; transform: translateX(-50%); font-size: 10.5px; color: #8d8996; font-variant-numeric: tabular-nums; white-space: nowrap">{{fl.t}}</span></sc-for>
+<sc-for list="{{handles}}" as="hd" hint-placeholder-count="3"><button type="button" aria-label="{{hd.aria}}" onPointerDown="{{hd.down}}" onKeyDown="{{hd.key}}" onDoubleClick="{{hd.dbl}}" style="position: absolute; left: {{hd.x}}px; top: {{hd.y}}px; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 12px; border: 1px solid rgba(0,0,0,.45); background: {{hd.bg}}; color: #1b1a1f; font-size: 10.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0; cursor: grab; touch-action: none; box-sizing: border-box; box-shadow: 0 2px 6px rgba(0,0,0,.45)">{{hd.t}}</button></sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{isCab}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; top: 0; width: 1140px; height: 436px; background: radial-gradient(ellipse 560px 400px at 570px 218px, #29282e 0%, #1e1d22 62%, #19181c 100%)">
+<div aria-hidden="true" style="position: absolute; left: 330px; top: -22px; width: 480px; height: 480px; border-radius: 240px; background: radial-gradient(circle, {{glow}} 0%, rgba(0,0,0,0) 62%)"></div>
+
+<div style="position: absolute; left: 44px; top: 40px; width: 290px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; justify-content: space-between"><h2 style="margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .12em; color: #e6e3eb">CABINET</h2><button type="button" role="switch" aria-checked="{{cabT.onS}}" aria-label="{{cabT.aria}}" onClick="{{cabT.flip}}" style="width: 28px; height: 15px; border-radius: 8px; border: 1px solid {{cabT.bd}}; background: {{cabT.bg}}; position: relative; padding: 0; cursor: pointer; flex-shrink: 0; box-sizing: border-box"><span style="position: absolute; top: 2px; left: {{cabT.x}}px; width: 9px; height: 9px; border-radius: 5px; background: {{cabT.dot}}"></span></button></div>
+<div style="display: flex; flex-direction: column; gap: 8px; margin-top: 4px; opacity: {{cabOp}}">
+<sc-for list="{{irSlots}}" as="ir" hint-placeholder-count="2">
+<div style="height: 64px; background: rgba(15,14,18,.55); border: 1px solid {{ir.bd}}; border-radius: 10px; padding: 0 6px 0 12px; display: flex; align-items: center; gap: 10px; box-sizing: border-box">
+<span style="width: 26px; height: 26px; border-radius: 13px; border: 1.5px solid {{ir.bb}}; color: {{ir.bf}}; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; box-sizing: border-box">{{ir.id}}</span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="ell" style="font-size: 13.5px; font-weight: 600; color: #f2f0f5">{{ir.name}}</span><span class="ell" style="font-size: 11.5px; color: #8d8996">{{ir.meta}}</span></div>
+<button type="button" aria-label="{{ir.pa}}" onClick="{{ir.prev}}" style="width: 24px; height: 36px; border: none; background: transparent; color: #a9a5b3; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg></button>
+<button type="button" aria-label="{{ir.na}}" onClick="{{ir.next}}" style="width: 24px; height: 36px; border: none; background: transparent; color: #a9a5b3; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"></path></svg></button>
+<label title="Load your own .wav IR" style="position: relative; width: 36px; height: 36px; border-radius: 8px; background: #2a292e; color: #ece9f2; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><path d="M12 11v5"></path><path d="M9.5 13.5L12 11l2.5 2.5"></path></svg><input type="file" accept=".wav,audio/wav" aria-label="{{ir.la}}" onChange="{{ir.load}}" style="position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; overflow: hidden"></label>
+</div>
+</sc-for>
+<div style="display: flex; align-items: center; justify-content: space-between; margin-top: 10px"><span style="font-size: 10.5px; font-weight: 600; letter-spacing: .12em; color: #a9a5b3">BLEND</span><span style="font-size: 11.5px; color: #ece9f2; font-variant-numeric: tabular-nums">{{blendTxt}}</span></div>
+<div style="display: flex; align-items: center; gap: 10px">
+<span style="font-size: 11px; font-weight: 700; color: {{blA}}; width: 10px">A</span>
+<button type="button" aria-label="{{blend.aria}}" onPointerDown="{{blend.down}}" onKeyDown="{{blend.key}}" onDoubleClick="{{blend.reset}}" style="position: relative; flex: 1; height: 28px; padding: 0; border: none; background: transparent; cursor: pointer; touch-action: none">
+<span style="position: absolute; left: 0; right: 0; top: 13px; height: 2px; border-radius: 1px; background: #3a3940"></span>
+<span style="position: absolute; left: 50%; top: 9px; width: 1px; height: 10px; background: #4a4952"></span>
+<span style="position: absolute; top: 7px; left: {{blend.tx}}%; margin-left: -7px; width: 14px; height: 14px; border-radius: 7px; background: #f2f0f5; box-shadow: 0 1px 4px rgba(0,0,0,.6)"></span>
+</button>
+<span style="font-size: 11px; font-weight: 700; color: {{blB}}; width: 10px; text-align: right">B</span>
+</div>
+</div>
+</div>
+
+<div style="position: absolute; left: 390px; top: 30px; width: 360px; display: flex; flex-direction: column; align-items: center; gap: 8px; opacity: {{cabOp}}">
+<button type="button" aria-label="{{micAria}}" onPointerDown="{{micDown}}" onKeyDown="{{micKey}}" style="width: 360px; height: 360px; padding: 0; border: none; background: transparent; cursor: crosshair; touch-action: none; border-radius: 180px">
+<svg width="360" height="360" viewBox="0 0 360 360" aria-hidden="true" style="display: block; pointer-events: none; overflow: visible; filter: drop-shadow(0 24px 30px rgba(0,0,0,.55))">
+<defs>
+<radialGradient id="cbBasket" cx="50%" cy="38%" r="62%"><stop offset="0" stop-color="#34333a"></stop><stop offset="1" stop-color="#16151a"></stop></radialGradient>
+<radialGradient id="cbSurround" cx="50%" cy="50%" r="50%"><stop offset=".86" stop-color="#121116"></stop><stop offset=".93" stop-color="#3b3a42"></stop><stop offset="1" stop-color="#111015"></stop></radialGradient>
+<radialGradient id="cbCone" cx="46%" cy="40%" r="62%"><stop offset="0" stop-color="#36353c"></stop><stop offset=".55" stop-color="#1f1e24"></stop><stop offset="1" stop-color="#0f0e12"></stop></radialGradient>
+<radialGradient id="cbCap" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#5a5862"></stop><stop offset=".5" stop-color="#2b2a31"></stop><stop offset="1" stop-color="#151419"></stop></radialGradient>
+<radialGradient id="cbBolt" cx="35%" cy="35%" r="70%"><stop offset="0" stop-color="#77737f"></stop><stop offset="1" stop-color="#2a292f"></stop></radialGradient>
+<pattern id="cbMesh" width="3" height="3" patternUnits="userSpaceOnUse"><rect width="3" height="3" fill="#cfcad8"></rect><circle cx="1.5" cy="1.5" r=".85" fill="#4d4a55"></circle></pattern>
+</defs>
+<circle cx="180" cy="180" r="178" fill="url(#cbBasket)" stroke="#2f2e35" stroke-width="1"></circle>
+<circle cx="333.4" cy="243.5" r="3.2" fill="url(#cbBolt)" stroke="#0d0c10" stroke-width="1"></circle><circle cx="243.5" cy="333.4" r="3.2" fill="url(#cbBolt)" stroke="#0d0c10" stroke-width="1"></circle><circle cx="116.5" cy="333.4" r="3.2" fill="url(#cbBolt)" stroke="#0d0c10" stroke-width="1"></circle><circle cx="26.6" cy="243.5" r="3.2" fill="url(#cbBolt)" stroke="#0d0c10" stroke-width="1"></circle><circle cx="26.6" cy="116.5" r="3.2" fill="url(#cbBolt)" stroke="#0d0c10" stroke-width="1"></circle><circle cx="116.5" cy="26.6" r="3.2" fill="url(#cbBolt)" stroke="#0d0c10" stroke-width="1"></circle><circle cx="243.5" cy="26.6" r="3.2" fill="url(#cbBolt)" stroke="#0d0c10" stroke-width="1"></circle><circle cx="333.4" cy="116.5" r="3.2" fill="url(#cbBolt)" stroke="#0d0c10" stroke-width="1"></circle>
+<circle cx="180" cy="180" r="157" fill="#0c0b0f"></circle>
+<circle cx="180" cy="180" r="152" fill="url(#cbSurround)"></circle>
+<circle cx="180" cy="180" r="134" fill="url(#cbCone)"></circle>
+<path d="M232.0 180.0L311.0 180.0M231.4 188.1L309.4 200.5M229.5 196.1L304.6 220.5M226.3 203.6L296.7 239.5M222.1 210.6L286.0 257.0M216.8 216.8L272.6 272.6M210.6 222.1L257.0 286.0M203.6 226.3L239.5 296.7M196.1 229.5L220.5 304.6M188.1 231.4L200.5 309.4M180.0 232.0L180.0 311.0M171.9 231.4L159.5 309.4M163.9 229.5L139.5 304.6M156.4 226.3L120.5 296.7M149.4 222.1L103.0 286.0M143.2 216.8L87.4 272.6M137.9 210.6L74.0 257.0M133.7 203.6L63.3 239.5M130.5 196.1L55.4 220.5M128.6 188.1L50.6 200.5M128.0 180.0L49.0 180.0M128.6 171.9L50.6 159.5M130.5 163.9L55.4 139.5M133.7 156.4L63.3 120.5M137.9 149.4L74.0 103.0M143.2 143.2L87.4 87.4M149.4 137.9L103.0 74.0M156.4 133.7L120.5 63.3M163.9 130.5L139.5 55.4M171.9 128.6L159.5 50.6M180.0 128.0L180.0 49.0M188.1 128.6L200.5 50.6M196.1 130.5L220.5 55.4M203.6 133.7L239.5 63.3M210.6 137.9L257.0 74.0M216.8 143.2L272.6 87.4M222.1 149.4L286.0 103.0M226.3 156.4L296.7 120.5M229.5 163.9L304.6 139.5M231.4 171.9L309.4 159.5" stroke="#ffffff" stroke-opacity="0.03" stroke-width="1" fill="none"></path>
+<circle cx="180" cy="180" r="112" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"></circle>
+<circle cx="180" cy="180" r="86" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"></circle>
+<circle cx="180" cy="180" r="52" fill="#0d0c10" fill-opacity="0.6"></circle>
+<circle cx="180" cy="180" r="47" fill="url(#cbCap)" stroke="#3a3940" stroke-width="1"></circle>
+<ellipse cx="166" cy="164" rx="20" ry="11" fill="#ffffff" fill-opacity="0.06" transform="rotate(-30 166 164)"></ellipse>
+<circle cx="180" cy="180" r="{{ringR}}" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1" stroke-dasharray="2 5"></circle>
+<line x1="{{micX}}" y1="{{micY}}" x2="{{bodyX}}" y2="{{bodyY}}" stroke="#0b0a0e" stroke-width="22" stroke-linecap="round"></line>
+<line x1="{{micX}}" y1="{{micY}}" x2="{{bodyX}}" y2="{{bodyY}}" stroke="#2c2b31" stroke-width="18" stroke-linecap="round"></line>
+<line x1="{{micX}}" y1="{{micY}}" x2="{{bodyX}}" y2="{{bodyY}}" stroke="#ffffff" stroke-opacity="0.07" stroke-width="5" stroke-linecap="round"></line>
+<circle cx="{{micX}}" cy="{{micY}}" r="26" fill="{{acc}}" fill-opacity="0.22"></circle>
+<circle cx="{{micX}}" cy="{{micY}}" r="15" fill="#0b0a0e"></circle>
+<circle cx="{{micX}}" cy="{{micY}}" r="12.5" fill="url(#cbMesh)" stroke="#8d8996" stroke-width="1.5"></circle>
+</svg>
+</button>
+<div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; color: #a9a5b3; white-space: nowrap">{{micTxt}}</div>
+</div>
+
+<div style="position: absolute; right: 44px; top: 40px; width: 290px; display: flex; flex-direction: column; gap: 10px; opacity: {{cabOp}}">
+<h2 style="margin: 0; height: 15px; font-size: 11px; font-weight: 700; letter-spacing: .12em; color: #e6e3eb">MICROPHONE</h2>
+<div style="margin-top: 4px; height: 136px; background: rgba(15,14,18,.55); border: 1px solid #2c2b31; border-radius: 10px; display: flex; align-items: center; gap: 14px; padding: 0 8px 0 20px; box-sizing: border-box">
+<div aria-hidden="true" style="width: 44px; height: 96px; display: flex; align-items: center; justify-content: center; flex-shrink: 0">
+<sc-if value="{{micDyn}}" hint-placeholder-val="{{ true }}"><svg width="30" height="96" viewBox="0 0 30 96"><rect x="6" y="2" width="18" height="26" rx="8" fill="url(#cbMeshIcon)" stroke="#8d8996" stroke-width="1.2"></rect><path d="M8 28h14l-2 6H10z" fill="#3a3940"></path><rect x="10" y="34" width="10" height="56" rx="3" fill="#2c2b31" stroke="#45444c" stroke-width="1"></rect><rect x="12" y="88" width="6" height="6" rx="1" fill="#55525d"></rect><defs><pattern id="cbMeshIcon" width="3" height="3" patternUnits="userSpaceOnUse"><rect width="3" height="3" fill="#bdb8c6"></rect><circle cx="1.5" cy="1.5" r=".8" fill="#4d4a55"></circle></pattern></defs></svg></sc-if>
+<sc-if value="{{micCond}}" hint-placeholder-val="{{ false }}"><svg width="36" height="96" viewBox="0 0 36 96"><rect x="4" y="2" width="28" height="40" rx="13" fill="url(#cbMeshIcon2)" stroke="#8d8996" stroke-width="1.2"></rect><rect x="4" y="20" width="28" height="3" fill="#77737f"></rect><rect x="9" y="42" width="18" height="48" rx="4" fill="#2c2b31" stroke="#45444c" stroke-width="1"></rect><circle cx="18" cy="54" r="2" fill="{{acc}}"></circle><defs><pattern id="cbMeshIcon2" width="3" height="3" patternUnits="userSpaceOnUse"><rect width="3" height="3" fill="#bdb8c6"></rect><circle cx="1.5" cy="1.5" r=".8" fill="#4d4a55"></circle></pattern></defs></svg></sc-if>
+<sc-if value="{{micRib}}" hint-placeholder-val="{{ false }}"><svg width="36" height="96" viewBox="0 0 36 96"><rect x="5" y="2" width="26" height="54" rx="4" fill="#2c2b31" stroke="#8d8996" stroke-width="1.2"></rect><path d="M9 9h18M9 14h18M9 19h18M9 24h18M9 29h18M9 34h18M9 39h18M9 44h18M9 49h18" stroke="#77737f" stroke-width="1.4"></path><rect x="12" y="56" width="12" height="34" rx="3" fill="#232227" stroke="#45444c" stroke-width="1"></rect></svg></sc-if>
+</div>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 10.5px; font-weight: 600; letter-spacing: .12em; color: #a9a5b3">{{micType}}</span>
+<span class="ell" style="font-size: 18px; font-weight: 600; color: #f2f0f5">{{micName}}</span>
+<div style="display: flex; gap: 6px; margin-top: 10px">
+<sc-for list="{{micDots}}" as="md" hint-placeholder-count="6"><button type="button" aria-label="{{md.aria}}" aria-pressed="{{md.pr}}" onClick="{{md.pick}}" style="width: 14px; height: 14px; padding: 0; border: none; background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center"><span style="width: 7px; height: 7px; border-radius: 4px; background: {{md.bg}}"></span></button></sc-for>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<button type="button" aria-label="Previous microphone" onClick="{{micPrev}}" style="width: 30px; height: 30px; border: none; border-radius: 6px; background: transparent; color: #a9a5b3; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"></path></svg></button>
+<button type="button" aria-label="Next microphone" onClick="{{micNext}}" style="width: 30px; height: 30px; border: none; border-radius: 6px; background: transparent; color: #a9a5b3; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
+</div>
+</div>
+<div style="display: flex; align-items: center; justify-content: space-between; margin-top: 10px"><span style="font-size: 10.5px; font-weight: 600; letter-spacing: .12em; color: #a9a5b3">DISTANCE</span><span style="font-size: 11.5px; color: #ece9f2; font-variant-numeric: tabular-nums">{{distTxt}}</span></div>
+<button type="button" aria-label="{{dist.aria}}" onPointerDown="{{dist.down}}" onKeyDown="{{dist.key}}" onDoubleClick="{{dist.reset}}" style="position: relative; width: 290px; height: 28px; padding: 0; border: none; background: transparent; cursor: pointer; touch-action: none">
+<span style="position: absolute; left: 0; right: 0; top: 13px; height: 2px; border-radius: 1px; background: #3a3940"></span>
+<span style="position: absolute; left: 0; top: 13px; height: 2px; width: {{dist.tx}}%; border-radius: 1px; background: #ece9f2"></span>
+<span style="position: absolute; top: 7px; left: {{dist.tx}}%; margin-left: -7px; width: 14px; height: 14px; border-radius: 7px; background: #f2f0f5; box-shadow: 0 1px 4px rgba(0,0,0,.6)"></span>
+</button>
+<div style="display: flex; align-items: center; justify-content: space-between; margin-top: 4px"><span style="font-size: 10.5px; font-weight: 600; letter-spacing: .12em; color: #a9a5b3">POSITION</span><button type="button" onClick="{{centerMic}}" style="height: 22px; padding: 0 10px; border-radius: 11px; border: 1px solid #3d3c44; background: transparent; color: #d6d2de; font-size: 10.5px; font-weight: 600; letter-spacing: .08em; cursor: pointer">CENTER</button></div>
+</div>
+</div>
+</sc-if>
+</section>
+
+<div style="flex: 1; min-height: 0; display: flex; background: #1a191d; border-top: 1px solid #2a2930">
+<sc-for list="{{mods}}" as="m" hint-placeholder-count="3">
+<section aria-label="{{m.name}}" style="width: {{m.w}}px; flex-shrink: 0; border-right: 1px solid #2a2930; padding: 14px 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<h2 style="margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: #e6e3eb">{{m.name}}</h2>
+<button type="button" role="switch" aria-checked="{{m.t.onS}}" aria-label="{{m.t.aria}}" onClick="{{m.t.flip}}" style="width: 28px; height: 15px; border-radius: 8px; border: 1px solid {{m.t.bd}}; background: {{m.t.bg}}; position: relative; padding: 0; cursor: pointer; flex-shrink: 0; box-sizing: border-box"><span style="position: absolute; top: 2px; left: {{m.t.x}}px; width: 9px; height: 9px; border-radius: 5px; background: {{m.t.dot}}"></span></button>
+</div>
+<div style="display: flex; justify-content: space-around; align-items: flex-start">
+<sc-for list="{{m.knobs}}" as="k" hint-placeholder-count="3">
+<div style="width: 92px; display: flex; flex-direction: column; align-items: center; gap: 4px; position: relative">
+<button type="button" aria-label="{{k.aria}}" onPointerDown="{{k.down}}" onKeyDown="{{k.key}}" onDoubleClick="{{k.reset}}" style="width: 56px; height: 56px; padding: 0; border: none; background: transparent; cursor: ns-resize; touch-action: none; border-radius: 28px; opacity: {{k.op}}"><svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true" style="display: block; pointer-events: none"><path d="M12.44 43.56A22 22 0 1 1 43.56 43.56" fill="none" stroke="#3a3940" stroke-width="2.5" stroke-linecap="round"></path><path d="{{k.arc}}" fill="none" stroke="#ece9f2" stroke-width="2.5" stroke-linecap="round"></path><circle cx="28" cy="28" r="17" fill="#29282d" stroke="#3d3c43" stroke-width="1"></circle><circle cx="28" cy="28" r="13.5" fill="#202024"></circle><line x1="28" y1="27" x2="28" y2="13" stroke="#f4f2f8" stroke-width="2.2" stroke-linecap="round" transform="{{k.rot}}"></line></svg></button>
+<sc-if value="{{k.led}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="position: absolute; left: 72px; top: 3px; width: 6px; height: 6px; border-radius: 3px; background: {{k.ledC}}"></span></sc-if>
+<div style="font-size: 11.5px; font-weight: 500; color: #ece9f2; font-variant-numeric: tabular-nums; opacity: {{k.op}}">{{k.val}}</div>
+<div style="font-size: 10.5px; font-weight: 600; letter-spacing: .06em; color: #a9a5b3; white-space: nowrap">{{k.label}}</div>
+</div>
+</sc-for>
+</div>
+</section>
+</sc-for>
+
+<section aria-label="Equalizer" style="flex: 1; min-width: 0; padding: 14px 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<h2 style="margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: #e6e3eb">EQUALIZER</h2>
+<span class="ell" style="flex: 1; min-width: 0; text-align: right; font-size: 11px; color: #a9a5b3; font-variant-numeric: tabular-nums">{{eqRead}}</span>
+<button type="button" role="switch" aria-checked="{{eqT.onS}}" aria-label="{{eqT.aria}}" onClick="{{eqT.flip}}" style="width: 28px; height: 15px; border-radius: 8px; border: 1px solid {{eqT.bd}}; background: {{eqT.bg}}; position: relative; padding: 0; cursor: pointer; flex-shrink: 0; box-sizing: border-box"><span style="position: absolute; top: 2px; left: {{eqT.x}}px; width: 9px; height: 9px; border-radius: 5px; background: {{eqT.dot}}"></span></button>
+</div>
+<div style="display: flex; justify-content: space-between; opacity: {{eqOp}}">
+<sc-for list="{{eqS}}" as="g" hint-placeholder-count="6">
+<button type="button" aria-label="{{g.aria}}" title="{{g.tip}}" onPointerDown="{{g.down}}" onKeyDown="{{g.key}}" onDoubleClick="{{g.reset}}" style="width: 26px; height: 96px; padding: 0; border: none; background: transparent; position: relative; cursor: ns-resize; touch-action: none">
+<span style="position: absolute; left: 12px; top: 6px; width: 2px; height: 84px; background: #36353c; border-radius: 1px"></span>
+<span style="position: absolute; left: 8px; top: 47.5px; width: 10px; height: 1px; background: #4a4952"></span>
+<span style="position: absolute; left: 7px; top: {{g.ty}}px; width: 12px; height: 12px; border-radius: 6px; background: #f2f0f5; box-shadow: 0 1px 3px rgba(0,0,0,.6)"></span>
+</button>
+</sc-for>
+</div>
+<div aria-hidden="true" style="display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; color: #a9a5b3; font-variant-numeric: tabular-nums">
+<span style="width: 26px; display: flex; justify-content: center"><svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1 9 C3 3 5 1.5 8 1.5 H15"></path></svg></span>
+<span style="width: 26px; text-align: center">250</span>
+<span style="width: 26px; text-align: center">500</span>
+<span style="width: 26px; text-align: center">1000</span>
+<span style="width: 26px; text-align: center">1500</span>
+<span style="width: 26px; display: flex; justify-content: center"><svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1 1.5 H8 C11 1.5 13 3 15 9"></path></svg></span>
+</div>
+</section>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#a39cb0","options":["#a39cb0","#e8e6ec","#ff8a3d","#5aa9ff"]},"$preview":{"width":1140,"height":800}}'>
+const W=1140,GH=436,FMIN=14,FMAX=9500,LR=Math.log(FMAX/FMIN),FS=48000,NP=180,VT=12,VB=-48;
+const cl=(v,a,b)=>Math.min(b,Math.max(a,v));
+const FR=[];for(let i=0;i<NP;i++)FR.push(FMIN*Math.exp(LR*i/(NP-1)));
+const xf=f=>Math.log(f/FMIN)/LR*W;
+const fx=x=>FMIN*Math.exp(cl(x/W,0,1)*LR);
+const XS=FR.map(f=>xf(f).toFixed(1));
+const yd=d=>(VT-cl(d,VB-8,VT+4))/(VT-VB)*GH;
+const dy=y=>VT-y/GH*(VT-VB);
+const lp4=(f,c)=>1/(1+Math.pow(f/c,4));
+const hp4=(f,c)=>{const r=Math.pow(f/c,4);return r/(1+r)};
+const g2=d=>Math.pow(10,d/20);
+const db=a=>20*Math.log10(Math.max(a,1e-6));
+const hpdB=(f,c,o)=>-10*Math.log10(1+Math.pow(c/f,2*o));
+const lpdB=(f,c,o)=>-10*Math.log10(1+Math.pow(f/c,2*o));
+const bell=(f,c,g,bw)=>{const l=Math.log2(f/c);return g*Math.exp(-l*l/(2*bw*bw))};
+function coef(t,f0,g,q){const A=Math.pow(10,g/40),w=2*Math.PI*f0/FS,c=Math.cos(w),s=Math.sin(w),al=s/(2*q);let b0,b1,b2,a0,a1,a2;
+if(t==='pk'){b0=1+al*A;b1=-2*c;b2=1-al*A;a0=1+al/A;a1=-2*c;a2=1-al/A}
+else if(t==='hp'){b0=(1+c)/2;b1=-(1+c);b2=(1+c)/2;a0=1+al;a1=-2*c;a2=1-al}
+else{b0=(1-c)/2;b1=1-c;b2=(1-c)/2;a0=1+al;a1=-2*c;a2=1-al}
+return [b0/a0,b1/a0,b2/a0,a1/a0,a2/a0]}
+function magdB(k,f){const w=2*Math.PI*f/FS,c1=Math.cos(w),s1=Math.sin(w),c2=Math.cos(2*w),s2=Math.sin(2*w),nr=k[0]+k[1]*c1+k[2]*c2,ni=k[1]*s1+k[2]*s2,dr=1+k[3]*c1+k[4]*c2,di=k[3]*s1+k[4]*s2;return 10*Math.log10((nr*nr+ni*ni+1e-30)/(dr*dr+di*di+1e-30))}
+const arcD=(a0,a1)=>{const pt=a=>[28+22*Math.sin(a*Math.PI/180),28-22*Math.cos(a*Math.PI/180)];const s=pt(a0),e=pt(a1);return 'M'+s[0].toFixed(2)+' '+s[1].toFixed(2)+'A22 22 0 '+(a1-a0>180?1:0)+' 1 '+e[0].toFixed(2)+' '+e[1].toFixed(2)};
+const rgba=(hex,a)=>{const m=/^#?([0-9a-f]{6})$/i.exec(String(hex||''));if(!m)return 'rgba(163,156,176,'+a+')';const n=parseInt(m[1],16);return 'rgba('+(n>>16&255)+','+(n>>8&255)+','+(n&255)+','+a+')'};
+const P={in:{l:'INPUT',min:-24,max:24,d:0,u:'dB',bi:1},gate:{l:'GATE',min:-96,max:-20,d:-80,u:'dB'},out:{l:'OUTPUT',min:-24,max:24,d:0,u:'dB',bi:1},
+lCmp:{l:'COMPRESSION',min:0,max:100,d:50,u:'%'},lX:{l:'LOW PASS',min:60,max:500,d:200,u:'Hz',log:1},lLvl:{l:'LOW LEVEL',min:-36,max:6,d:-12,u:'dB'},
+mDrv:{l:'MID DRIVE',min:0,max:100,d:50,u:'%'},mLvl:{l:'MID LEVEL',min:-36,max:6,d:-12,u:'dB'},
+hDrv:{l:'HIGH DRIVE',min:0,max:100,d:50,u:'%'},hX:{l:'HIGH PASS',min:300,max:4000,d:800,u:'Hz',log:1},hLvl:{l:'HIGH LEVEL',min:-36,max:6,d:-12,u:'dB'},
+eHP:{l:'EQ HIGH PASS',min:10,max:160,d:40,u:'Hz',log:1,sens:84},e250:{l:'EQ 250 Hz',min:-12,max:12,d:0,u:'dB',bi:1,sens:84},e500:{l:'EQ 500 Hz',min:-12,max:12,d:0,u:'dB',bi:1,sens:84},e1k:{l:'EQ 1000 Hz',min:-12,max:12,d:0,u:'dB',bi:1,sens:84},e1k5:{l:'EQ 1500 Hz',min:-12,max:12,d:0,u:'dB',bi:1,sens:84},eLP:{l:'EQ LOW PASS',min:3000,max:22000,d:8100,u:'Hz',log:1,sens:84},
+irBl:{l:'IR BLEND',min:0,max:100,d:0,u:'ab'},mDist:{l:'MIC DISTANCE',min:0,max:100,d:20,u:'cm'}};
+const PD={};Object.keys(P).forEach(k=>{PD[k]=P[k].d});
+const EQIDS=['eHP','e250','e500','e1k','e1k5','eLP'];
+const ON0={gate:true,low:true,mid:true,high:true,eq:true,cab:true};
+const IRS=[{n:'Classic 8x10',m:'Sealed · 200 ms',lo:45,lp:4200,bf:90,bg:2.5,md:-1.5,pr:1.5},{n:'Vintage 4x10',m:'Ported · 150 ms',lo:55,lp:3600,bf:120,bg:2,md:1.5,pr:.5},{n:'Modern 2x12',m:'Ported · 200 ms',lo:40,lp:5600,bf:80,bg:1.5,md:-2.5,pr:3},{n:'Deep 1x15',m:'Sealed · 250 ms',lo:32,lp:2600,bf:70,bg:3.5,md:-1,pr:-2},{n:'Guitar 4x12',m:'Closed back · 120 ms',lo:85,lp:5200,bf:130,bg:1,md:-4,pr:4},{n:'Obsidian 6x10',m:'Sealed · 200 ms',lo:38,lp:4800,bf:85,bg:2.2,md:-2,pr:2.5}];
+const MICS=[{t:'DYNAMIC',v:'Classic',k:0,lp:1,pr:0,bg:0},{t:'DYNAMIC',v:'Bright',k:0,lp:1.1,pr:2.5,bg:-.5},{t:'CONDENSER',v:'Large diaphragm',k:1,lp:1.25,pr:1.5,bg:.5},{t:'CONDENSER',v:'Small diaphragm',k:1,lp:1.35,pr:3,bg:-1},{t:'RIBBON',v:'Warm',k:2,lp:.75,pr:-3,bg:1.5},{t:'RIBBON',v:'Dark',k:2,lp:.65,pr:-4.5,bg:2}];
+const FP=[
+{n:'Default',d:'Starting point',p:{},ir:[0,2]},
+{n:'Djent',d:'Tight lows, clanky top',p:{in:2,gate:-55,lCmp:75,lX:150,lLvl:-10,mDrv:70,mLvl:-11,hDrv:85,hX:1300,hLvl:-9,eHP:35,e250:-2,e500:-4,e1k:1,e1k5:4,eLP:9000,irBl:30},ir:[4,0],mic:1},
+{n:'Prog',d:'Growly, polished mids',p:{out:-2,gate:-62,lCmp:60,lX:180,lLvl:-11,mDrv:55,mLvl:-10,hDrv:60,hX:1000,hLvl:-13,eHP:32,e250:-1,e500:1.5,e1k:2.5,e1k5:1.5,eLP:10000,irBl:40},ir:[2,0],mic:2},
+{n:'Metal',d:'Big, dark, saturated',p:{out:2,in:3,gate:-52,lCmp:80,lX:130,lLvl:-9,mDrv:85,mLvl:-10,hDrv:80,hX:1200,hLvl:-11,eHP:40,e250:-3,e500:-3,e1k:1,e1k5:3,eLP:8000,irBl:50},ir:[0,4]},
+{n:'Rock',d:'Warm grind, round mids',p:{out:-2,gate:-70,lCmp:45,lX:230,lLvl:-11,mDrv:40,mLvl:-12,hDrv:30,hX:900,hLvl:-16,eHP:30,e250:1,e500:2,e1k:1.5,eLP:6500},ir:[1,0]},
+{n:'Fuzz',d:'Woolly wall of fuzz',p:{out:2,lCmp:55,lX:110,lLvl:-12,mDrv:95,mLvl:-9,hDrv:92,hX:1000,hLvl:-11,eHP:35,e250:1,e500:1.5,e1k:1,e1k5:-1,eLP:7000},ir:[5,0]},
+{n:'Motown',d:'Flatwound thump, no dirt',p:{out:-2.5,lCmp:40,lX:320,lLvl:-8,eHP:30,e250:1.5,e500:-1,e1k:-3,e1k5:-4,eLP:3500},on:{gate:false,mid:false,high:false},ir:[3,0],mic:4},
+{n:'Slow clean',d:'Soft and round',p:{lCmp:35,lX:260,lLvl:-10,mDrv:6,mLvl:-18,hDrv:8,hX:1500,hLvl:-18,eHP:28,e250:-1,e1k:.5,e1k5:.5,eLP:6000,irBl:35},on:{gate:false},ir:[5,3],mic:4},
+{n:'Slap',d:'Scooped, snappy, bright',p:{out:3.5,gate:-66,lCmp:65,lX:160,lLvl:-11,mDrv:15,mLvl:-15,hDrv:20,hX:2000,hLvl:-10,eHP:32,e250:-2,e500:-6,e1k:-1,e1k5:3,eLP:14000},ir:[2,0],mic:3}];
+const NOTES=[41.2,55,49,36.71,61.74,43.65];
+const GF=[];[10,100,1000].forEach(e=>{for(let m=1;m<10;m++){const f=m*e;if(f>FMIN&&f<FMAX)GF.push(f)}});
+const vl=f=>'M'+xf(f).toFixed(1)+' 0V'+GH;
+const GMIN=GF.filter(f=>f!==100&&f!==1000).map(vl).join('');
+const GMAJ=[100,1000].map(vl).join('');
+const GHZ=[6,0,-6,-12,-18,-24,-30,-36,-42].map(d=>'M0 '+yd(d).toFixed(1)+'H'+W).join('');
+const FL=[[20,'20 Hz'],[30,'30 Hz'],[50,'50 Hz'],[70,'70 Hz'],[100,'100 Hz'],[200,'200 Hz'],[300,'300 Hz'],[500,'500 Hz'],[700,'700 Hz'],[1000,'1 kHz'],[2000,'2 kHz'],[3000,'3 kHz'],[5000,'5 kHz'],[7000,'7 kHz']].map(a=>({x:xf(a[0]).toFixed(1),t:a[1]}));
+const STORE='cerberus.userPresets.v1';
+const SYNC_IR=['irA','irB','mic'];
+const hostApi=()=>{try{const J=window.__JUCE__;return J&&J.backend?J.backend:null}catch(_){return null}};
+const fromFactory=s=>({p:Object.assign({},PD,s.p),on:Object.assign({},ON0,s.on||{}),irA:s.ir[0],irB:s.ir[1],uA:null,uB:null,mic:s.mic||0,pos:{x:.34,y:-.2}});
+
+class Component extends DCLogic {
+constructor(...a){super(...a);
+let saved=[];try{const raw=localStorage.getItem(STORE);if(raw){const arr=JSON.parse(raw);if(Array.isArray(arr))saved=arr.filter(x=>x&&typeof x.n==='string'&&x.data&&x.data.p&&x.data.on).map(x=>({n:x.n.slice(0,40),data:Object.assign({},x.data,{p:Object.assign({},PD,x.data.p),on:Object.assign({},ON0,x.data.on)})}))}}catch(_){}
+this.state={p:Object.assign({},PD),on:Object.assign({},ON0),irA:0,irB:2,uA:null,uB:null,mic:0,pos:{x:.34,y:-.2},page:'tone',an:true,app:false,cur:{k:'f',i:0},user:saved,dirty:false,menu:false,more:false,saved:false,eqLast:null,naming:false,renaming:false,nameVal:'',confirmDel:false,toast:'',t:0};
+this.h={};this.sig='';this.cache=null;this.acc='#a39cb0';
+this.host=hostApi();this.live=null;this.synced={};this.syncedU={A:null,B:null};this.syncedUi='';this.ready=false;
+this.onMic=e=>{if(e.button>0)return;e.preventDefault();const el=e.currentTarget;try{el.focus()}catch(_){}const mv=ev=>this.micSet(ev,el);mv(e);const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up)};addEventListener('pointermove',mv);addEventListener('pointerup',up)};
+this.onMicKey=e=>{const K={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(!K)return;e.preventDefault();const m=this.state.pos;let x=m.x+K[0]*.05,y=m.y+K[1]*.05;const r=Math.hypot(x,y);if(r>1){x/=r;y/=r}this.setState({pos:{x,y},dirty:true})};
+this.centerMic=()=>this.setState({pos:{x:0,y:0},dirty:true});
+this.micPrev=()=>this.setState(st=>({mic:(st.mic+MICS.length-1)%MICS.length,dirty:true}));
+this.micNext=()=>this.setState(st=>({mic:(st.mic+1)%MICS.length,dirty:true}));
+this.toggleMenu=()=>this.setState(st=>({menu:!st.menu,more:false}));
+this.toggleMore=()=>this.setState(st=>({more:!st.more,menu:false}));
+this.flipAn=()=>this.setState(st=>({an:!st.an}));
+this.prevP=()=>this.stepP(-1);
+this.nextP=()=>this.stepP(1);
+this.initP=()=>this.load('f',0);
+this.audioSettings=()=>this.send('audioSettings');
+this.saveAs=()=>{const s=this.state,isDef=s.cur.k==='f'&&s.cur.i===0,base=s.cur.k==='f'?FP[s.cur.i].n:((s.user[s.cur.i]||{}).n||'Preset');this._nf=false;clearTimeout(this.cd);this.setState({naming:true,renaming:false,nameVal:isDef?'User Preset '+(s.user.length+1):base+' copy',menu:false,more:false,confirmDel:false})};
+this.save=()=>{const s=this.state;if(s.cur.k!=='u'){this.saveAs();return}const u=s.user.map((x,i)=>i===s.cur.i?{n:x.n,data:this.snap()}:x);this.persist(u);clearTimeout(this.sv);this.setState({user:u,dirty:false,saved:true,confirmDel:false});this.sv=setTimeout(()=>this.setState({saved:false}),1200)};
+this.del=()=>{const s=this.state;if(s.cur.k!=='u')return;clearTimeout(this.cd);if(!s.confirmDel){this.setState({confirmDel:true,menu:false,more:false});this.cd=setTimeout(()=>this.setState({confirmDel:false}),3000);return}
+const u=s.user.filter((x,i)=>i!==s.cur.i);this.persist(u);this.setState({user:u,confirmDel:false});this.load('f',0)};
+this.rename=()=>{const s=this.state;if(s.cur.k!=='u'||!s.user[s.cur.i])return;this._nf=false;this.setState({naming:true,renaming:true,nameVal:s.user[s.cur.i].n,menu:false,more:false,confirmDel:false})};
+this.onName=e=>this.setState({nameVal:String(e.target.value).slice(0,40)});
+this.nameKey=e=>{if(e.key==='Enter'){e.preventDefault();this.commitName()}else if(e.key==='Escape'){e.preventDefault();this.cancelName()}};
+this.cancelName=()=>this.setState({naming:false,renaming:false});
+this.commitName=()=>{const s=this.state,n=(s.nameVal||'').trim().slice(0,40)||('User Preset '+(s.user.length+1));let u,i;
+if(s.renaming&&s.cur.k==='u'&&s.user[s.cur.i]){i=s.cur.i;u=s.user.map((x,j)=>j===i?{n,data:x.data}:x)}
+else{const item={n,data:this.snap()},ex=s.user.findIndex(x=>x.n===n);if(ex>=0){u=s.user.map((x,j)=>j===ex?item:x);i=ex}else{u=s.user.concat([item]);i=u.length-1}}
+this.persist(u);this.setState({user:u,cur:{k:'u',i},naming:false,renaming:false,dirty:s.renaming?s.dirty:false})};
+this.nameRef=el=>{if(el&&!this._nf){this._nf=true;try{el.focus();el.select()}catch(_){}}};
+this.closeMenus=()=>this.setState({menu:false,more:false});
+}
+componentDidMount(){
+if(this.host){const H=this.host;this.calls=new Map();this.nid=1;
+H.addEventListener('__juce__complete',r=>{const f=r&&this.calls.get(r.promiseId);if(f){this.calls.delete(r.promiseId);f(r.result)}});
+H.addEventListener('cerb',m=>{try{this.fromHost(m)}catch(e){console.error('[cerberus]',e)}});
+this.call('hello').then(st=>this.fromHost({state:st||{}}))}
+else this.iv=setInterval(()=>this.setState({t:performance.now()/1000}),70)}
+componentWillUnmount(){clearInterval(this.iv);cancelAnimationFrame(this.raf);clearTimeout(this.sv);clearTimeout(this.cd);clearTimeout(this.tt)}
+componentDidUpdate(){
+if(!this.host||!this.ready)return;const s=this.state,f=this.flat(s),ch=[];
+for(const k in f)if(f[k]!==this.synced[k]){this.synced[k]=f[k];ch.push(k,f[k])}
+if(ch.length)this.send('set',ch);
+for(const sl of ['A','B']){const u=s['u'+sl],n=u?u.n:null;if(n!==this.syncedU[sl]){this.syncedU[sl]=n;if(n===null)this.send('clearIR',sl)}}
+const ui=JSON.stringify({cur:s.cur,dirty:s.dirty,page:s.page,an:s.an,name:this.curName()});if(ui!==this.syncedUi){this.syncedUi=ui;this.send('ui',ui)}}
+call(cmd,...args){return new Promise(res=>{if(!this.host){res(null);return}const id=1e6+(this.nid++);this.calls.set(id,res);try{this.host.emitEvent('__juce__invoke',{name:'cerberusCall',params:[cmd,...args],resultId:id})}catch(_){this.calls.delete(id);res(null)}setTimeout(()=>{if(this.calls.has(id)){this.calls.delete(id);res(null)}},15000)})}
+send(cmd,...args){if(!this.host)return;try{this.host.emitEvent('__juce__invoke',{name:'cerberusCall',params:[cmd,...args],resultId:0})}catch(_){}}
+flat(s){const o={};for(const id in P)o[id]=s.p[id];for(const k in ON0)o['on_'+k]=s.on[k]?1:0;o.irA=s.irA;o.irB=s.irB;o.mic=s.mic;o.posX=s.pos.x;o.posY=s.pos.y;return o}
+fromHost(m){if(!m)return;
+if(m.state){const st=m.state;let ui=null;try{ui=st.ui?JSON.parse(st.ui):null}catch(_){}
+const patch={app:!!st.app,uA:st.uA||null,uB:st.uB||null};this.syncedU={A:st.uA?st.uA.n:null,B:st.uB?st.uB.n:null};
+if(ui){if(ui.page==='tone'||ui.page==='cab')patch.page=ui.page;if(typeof ui.an==='boolean')patch.an=ui.an;
+const c=ui.cur;if(c&&c.k==='f'&&FP[c.i]){patch.cur={k:'f',i:c.i};patch.dirty=!!ui.dirty}
+else if(c&&c.k==='u'&&this.state.user[c.i]&&this.state.user[c.i].n===ui.name){patch.cur={k:'u',i:c.i};patch.dirty=!!ui.dirty}
+else{patch.cur={k:'f',i:0};patch.dirty=true}}
+cancelAnimationFrame(this.raf);this.ready=true;this.applyVals(st.params||{},patch)}
+if(m.params)this.applyVals(m.params,{});
+if(m.meters){this.live=m.meters;this.setState({t:performance.now()/1000})}}
+applyVals(v,extra){const s=this.state,p=Object.assign({},s.p),on=Object.assign({},s.on),patch=Object.assign({p,on},extra);let pos=null;
+for(const k in v){const x=+v[k];if(!isFinite(x))continue;
+if(k in P){p[k]=x;this.synced[k]=x}
+else if(k.startsWith('on_')&&(k.slice(3) in ON0)){on[k.slice(3)]=x>.5;this.synced[k]=x>.5?1:0}
+else if(SYNC_IR.includes(k)){patch[k]=Math.round(x);this.synced[k]=Math.round(x)}
+else if(k==='posX'||k==='posY'){pos=pos||Object.assign({},s.pos);pos[k==='posX'?'x':'y']=x;this.synced[k]=x}}
+if(pos)patch.pos=pos;this.setState(patch)}
+flash(msg){clearTimeout(this.tt);this.setState({toast:msg});this.tt=setTimeout(()=>this.setState({toast:''}),3800)}
+curName(){const s=this.state,cu=s.cur;return cu.k==='f'?FP[cu.i].n:(s.user[cu.i]?s.user[cu.i].n:'Default')}
+c(key,fn){return this.h[key]||(this.h[key]=fn)}
+persist(u){try{localStorage.setItem(STORE,JSON.stringify(u))}catch(_){}}
+snap(){const s=this.state;return {p:Object.assign({},s.p),on:Object.assign({},s.on),irA:s.irA,irB:s.irB,uA:s.uA,uB:s.uB,mic:s.mic,pos:Object.assign({},s.pos)}}
+load(k,i){const d=k==='f'?fromFactory(FP[i]):this.state.user[i].data;if(!d)return;
+clearTimeout(this.cd);this.setState({on:Object.assign({},d.on),irA:d.irA,irB:d.irB,uA:d.uA,uB:d.uB,mic:d.mic,pos:Object.assign({},d.pos),cur:{k,i},dirty:false,menu:false,more:false,naming:false,renaming:false,confirmDel:false});this.tween(d.p)}
+stepP(dir){const s=this.state,list=FP.map((x,i)=>['f',i]).concat(s.user.map((x,i)=>['u',i]));let j=list.findIndex(a=>a[0]===s.cur.k&&a[1]===s.cur.i);j=((j<0?0:j)+dir+list.length)%list.length;this.load(list[j][0],list[j][1])}
+tween(tp){cancelAnimationFrame(this.raf);const fp=Object.assign({},this.state.p),t0=performance.now(),D=360;
+const step=()=>{const k=Math.min(1,(performance.now()-t0)/D),e=1-Math.pow(1-k,3),p={};
+for(const id in tp){const d=P[id],a=fp[id],b=tp[id];if(a==null||b==null)continue;p[id]=d&&d.log?Math.exp(Math.log(a)+(Math.log(b)-Math.log(a))*e):a+(b-a)*e}
+this.setState(st=>({p:Object.assign({},st.p,p)}));if(k<1)this.raf=requestAnimationFrame(step)};
+this.raf=requestAnimationFrame(step)}
+spec(id){const d=P[id],eq=id[0]==='e';return Object.assign({},d,{get:()=>this.state.p[id],set:v=>this.setState(st=>Object.assign({p:Object.assign({},st.p,{[id]:v}),dirty:true},eq?{eqLast:id}:{}))})}
+norm(s,v){return s.log?Math.log(v/s.min)/Math.log(s.max/s.min):(v-s.min)/(s.max-s.min)}
+den(s,n){let v=s.log?s.min*Math.pow(s.max/s.min,n):s.min+(s.max-s.min)*n;if(s.st)v=Math.round(v/s.st)*s.st;return v}
+fmt(s,v){switch(s.u){
+case 'dB':{if(Math.abs(v)<.05)v=0;return (s.bi&&v>0?'+':'')+v.toFixed(1)+' dB'}
+case '%':return Math.round(v)+' %';
+case 'Hz':return v<1000?Math.round(v)+' Hz':(v/1000).toFixed(v<10000?1:0)+' kHz';
+case 'cm':return Math.round(v*.3)+' cm';
+case 'ab':{const r=Math.round(v);return r<=0?'A only':r>=100?'B only':(100-r)+' / '+r}
+default:return String(v)}}
+setP2(patch){this.setState(st=>({p:Object.assign({},st.p,patch),dirty:true}))}
+dn(id){return this.c('d'+id,e=>{if(e.button>0)return;e.preventDefault();cancelAnimationFrame(this.raf);const el=e.currentTarget;try{el.focus()}catch(_){}const s=this.spec(id);let acc=this.norm(s,s.get()),ly=e.clientY;
+if(id[0]==='e')this.setState({eqLast:id});
+const mv=ev=>{acc=cl(acc+(ly-ev.clientY)/((s.sens||220)*(ev.shiftKey?4:1)),0,1);ly=ev.clientY;s.set(this.den(s,acc))};
+const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up)};addEventListener('pointermove',mv);addEventListener('pointerup',up)})}
+hs(id){return this.c('x'+id,e=>{if(e.button>0)return;e.preventDefault();cancelAnimationFrame(this.raf);const el=e.currentTarget;try{el.focus()}catch(_){}const s=this.spec(id);
+const at=ev=>{const r=el.getBoundingClientRect();s.set(this.den(s,cl((ev.clientX-r.left)/Math.max(1,r.width),0,1)))};at(e);
+const up=()=>{removeEventListener('pointermove',at);removeEventListener('pointerup',up)};addEventListener('pointermove',at);addEventListener('pointerup',up)})}
+ky(id){return this.c('k'+id,e=>{const dir={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];if(!dir)return;e.preventDefault();const s=this.spec(id);const stp=s.st?s.st/(s.max-s.min):(e.shiftKey?.002:.01);s.set(this.den(s,cl(this.norm(s,s.get())+dir*stp,0,1)))})}
+rs(id){return this.c('r'+id,()=>{const s=this.spec(id);s.set(s.d)})}
+kn(id,op){const s=this.spec(id),v=s.get(),n=cl(this.norm(s,v),0,1),a=-135+270*n,a0=s.bi?0:-135,lo=Math.min(a0,a),hi=Math.max(a0,a),t=this.fmt(s,v);
+return {label:s.l,val:t,arc:hi-lo<1?'':arcD(lo,hi),rot:'rotate('+a.toFixed(1)+' 28 28)',op:op==null?1:op,aria:s.l+' '+t,down:this.dn(id),key:this.ky(id),reset:this.rs(id),tog:false,t:{},led:false,ledC:'transparent'}}
+sl(id){const s=this.spec(id),v=s.get(),t=this.fmt(s,v);return {aria:s.l+' '+t,txt:t,tx:(cl(this.norm(s,v),0,1)*100).toFixed(2),down:this.hs(id),key:this.ky(id),reset:this.rs(id)}}
+tgv(isOn,flip,label){return {onS:String(!!isOn),aria:label,flip,bg:isOn?'#ece9f2':'#2b2a30',bd:isOn?'#ece9f2':'#3d3c44',x:isOn?15:2,dot:isOn?'#1a191d':'#77737f'}}
+tg(key,label){return this.tgv(this.state.on[key],this.c('t'+key,()=>this.setState(st=>({on:Object.assign({},st.on,{[key]:!st.on[key]}),dirty:true}))),label)}
+micSet(ev,el){const r=el.getBoundingClientRect(),sc=r.width/360;let x=((ev.clientX-r.left)/sc-180)/134,y=((ev.clientY-r.top)/sc-180)/134;const m=Math.hypot(x,y);if(m>1){x/=m;y/=m}this.setState({pos:{x,y},dirty:true})}
+cabDb(f){const s=this.state,p=s.p,r=Math.min(1,Math.hypot(s.pos.x,s.pos.y)),mt=MICS[s.mic];
+const one=ir=>hpdB(f,ir.lo,2)+lpdB(f,ir.lp*(1.3-.7*r)*mt.lp,3)+bell(f,ir.bf,ir.bg+mt.bg,.55)+bell(f,650,ir.md,.7)+bell(f,2600*(1.25-.35*r),ir.pr+mt.pr+2.5*(1-r),.45);
+const bl=p.irBl/100;return db((1-bl)*g2(one(IRS[s.irA]))+bl*g2(one(IRS[s.irB])))+bell(f,110,(1-p.mDist/100)*4,.7)-(p.mDist/100)*2}
+curves(){const s=this.state,p=s.p,on=s.on,lo=[],mi=[],hi=[],sum=[];
+FR.forEach(f=>{const L=lp4(f,p.lX),H=hp4(f,p.lX),a=L*g2((on.low?p.lLvl:-12)+12),b=H*lp4(f,p.hX)*g2((on.mid?p.mLvl:-12)+12),c=H*hp4(f,p.hX)*g2((on.high?p.hLvl:-12)+12);lo.push(db(a));mi.push(db(b));hi.push(db(c));sum.push(db(a+b+c))});
+let eq=FR.map(()=>0);
+if(on.eq){const ks=[[coef('hp',p.eHP,0,.71),2],[coef('pk',250,p.e250,1),1],[coef('pk',500,p.e500,1),1],[coef('pk',1000,p.e1k,1),1],[coef('pk',1500,p.e1k5,1.2),1],[coef('lp',Math.min(p.eLP,22000),0,.71),2]];eq=FR.map(f=>ks.reduce((t,k)=>t+magdB(k[0],f)*k[1],0))}
+const sp=FR.map((f,i)=>eq[i]+(on.cab?this.cabDb(f):0)+p.in+p.out);
+return {lo,mi,hi,sum,sp}}
+anz(t,env,f0){const s=this.state,p=s.p,on=s.on,HS=[],kmax=Math.min(64,Math.floor(FMAX/f0));
+for(let k=1;k<=kmax;k++){const fk=k*f0,H=hp4(fk,p.lX),lo=lp4(fk,p.lX)*g2((on.low?p.lLvl:-12)+12),mi=H*lp4(fk,p.hX)*g2(on.mid?p.mLvl+12+p.mDrv*.14:0),hi=H*hp4(fk,p.hX)*g2(on.high?p.hLvl+12+p.hDrv*.2:0);
+HS.push([fk,Math.pow(10,(-6.5*Math.log2(k)-k*.12+db(lo+mi+hi))/10),fk*.03+2.5])}
+const grit=((on.mid?p.mDrv:0)+(on.high?p.hDrv:0))/200,sp=this.cache.sp,out=[];
+for(let i=0;i<NP;i++){const f=FR[i];let sum=Math.pow(10,(-92+grit*34*hp4(f,p.lX))/10);
+for(let j=0;j<HS.length;j++){const h=HS[j],d=(f-h[0])/h[2];if(d>-4&&d<4)sum+=h[1]*Math.exp(-d*d)}
+out.push(10*Math.log10(sum)+env-6+1.1*Math.sin(i*.7+t*9)+.8*Math.sin(i*1.9-t*13)+sp[i])}
+return out}
+line(a){let d='';for(let i=0;i<NP;i++)d+=(i?'L':'M')+XS[i]+' '+yd(a[i]).toFixed(1);return d}
+moveH(id,x,y){const p=this.state.p;
+if(id==='L')this.setP2({lX:cl(fx(x),60,Math.min(500,p.hX/1.5)),lLvl:cl(dy(y)-12,-36,6)});
+else if(id==='H')this.setP2({hX:cl(fx(x),Math.max(300,p.lX*1.5),4000),hLvl:cl(dy(y)-12,-36,6)});
+else{const fm=Math.sqrt(p.lX*p.hX),k=cl(fx(x)/fm,Math.max(60/p.lX,300/p.hX),Math.min(500/p.lX,4000/p.hX));this.setP2({lX:p.lX*k,hX:p.hX*k,mLvl:cl(dy(y)-12,-36,6)})}}
+hd(id){return this.c('h'+id,e=>{if(e.button>0)return;e.preventDefault();cancelAnimationFrame(this.raf);const el=e.currentTarget,box=el.closest('[data-graph]')||el.parentElement;try{el.focus()}catch(_){}
+const pos=ev=>{const r=box.getBoundingClientRect(),sc=r.width/W;return [(ev.clientX-r.left)/sc,(ev.clientY-r.top)/sc]};
+const p0=pos(e),ox=p0[0]-(el.offsetLeft+12),oy=p0[1]-(el.offsetTop+12);
+const mv=ev=>{const q=pos(ev);this.moveH(id,q[0]-ox,q[1]-oy)};
+const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up)};addEventListener('pointermove',mv);addEventListener('pointerup',up)})}
+hk(id){return this.c('q'+id,e=>{const K={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key];if(!K)return;e.preventDefault();const p=this.state.p,fk=Math.pow(1.04,K[0]),dg=K[1]*.5;
+if(id==='L')this.setP2({lX:cl(p.lX*fk,60,Math.min(500,p.hX/1.5)),lLvl:cl(p.lLvl+dg,-36,6)});
+else if(id==='H')this.setP2({hX:cl(p.hX*fk,Math.max(300,p.lX*1.5),4000),hLvl:cl(p.hLvl+dg,-36,6)});
+else this.setP2({lX:cl(p.lX*fk,60,500),hX:cl(p.hX*fk,300,4000),mLvl:cl(p.mLvl+dg,-36,6)})})}
+hb(id){return this.c('b'+id,()=>{if(id==='L')this.setP2({lX:PD.lX,lLvl:PD.lLvl});else if(id==='H')this.setP2({hX:PD.hX,hLvl:PD.hLvl});else this.setP2({mLvl:PD.mLvl})})}
+renderVals(){
+const s=this.state,p=s.p,on=s.on,acc=this.props.accent??'#a39cb0',t=s.t||0,LV=this.live;this.acc=acc;
+const sig=JSON.stringify([p,on,s.irA,s.irB,s.mic,s.pos]);if(sig!==this.sig||!this.cache){this.sig=sig;this.cache=this.curves()}
+const C=this.cache,isTone=s.page==='tone',isCab=!isTone;
+const L=1.4,age=t%L,env=-age*9,f0=NOTES[Math.floor(t/L)%NOTES.length];
+const meter=l=>(cl((l+60)/60,0,1)*64).toFixed(1),wob=Math.sin(t*17)*1.2+Math.sin(t*5.3)*.8;
+const lin=LV?LV.inL:-15+p.in+env*.8+wob,loutL=LV?LV.outL:-13+p.out+env*.6+wob*.8,loutR=LV?LV.outR:loutL;
+let anFill='';
+if(isTone&&s.an){const pts=LV?(Array.isArray(LV.spec)&&LV.spec.length===NP?LV.spec:null):this.anz(t,env,f0);if(pts){let d='';for(let i=0;i<NP;i++)d+='L'+XS[i]+' '+(GH*cl(.2+(-pts[i])/95,0,1.05)).toFixed(1);anFill='M'+XS[0]+' '+GH+d+'L'+XS[NP-1]+' '+GH+'Z'}}
+const fm=Math.sqrt(p.lX*p.hX);
+const handles=isTone?[['L',p.lX,p.lLvl,on.low,'Low band'],['M',fm,p.mLvl,on.mid,'Mid band'],['H',p.hX,p.hLvl,on.high,'High band']].map(a=>({t:a[0],x:xf(a[1]).toFixed(1),y:yd(a[2]+12).toFixed(1),bg:a[3]?acc:'#4a4952',aria:a[4]+' handle. Drag sideways to move the crossover, up or down for the level. Double-click resets.',down:this.hd(a[0]),key:this.hk(a[0]),dbl:this.hb(a[0])})):[];
+const gr=LV?cl(+LV.gr||0,0,1):(on.low?(p.lCmp/100)*(1+env/20):0);
+const cmp=Object.assign(this.kn('lCmp',on.low?1:.4),{led:true,ledC:on.low?'rgba(236,233,242,'+(.2+.8*gr).toFixed(2)+')':'#3a3940'});
+const mod=(key,name,w,knobs)=>({name,w,t:this.tg(key,name+' on/off'),knobs});
+const cu=s.cur,curName=this.curName(),isUser=cu.k==='u';
+const bl=p.irBl,mr=Math.min(1,Math.hypot(s.pos.x,s.pos.y)),mt=MICS[s.mic];
+const ang=mr<.06?Math.PI/4:Math.atan2(s.pos.y,s.pos.x),mx=180+s.pos.x*134,my=180+s.pos.y*134;
+const slot=(id,idx,u)=>{const ir=IRS[idx],act=id==='A'?bl<100:bl>0;return {id,name:u?u.n:ir.n,meta:u?u.m:ir.m,bb:act?'#ece9f2':'#4a4952',bf:act?'#f2f0f5':'#77737f',bd:act?'#3a3940':'#26252b',
+prev:this.c('ip'+id,()=>this.setState(st=>({['ir'+id]:(st['ir'+id]+IRS.length-1)%IRS.length,['u'+id]:null,dirty:true}))),
+next:this.c('in'+id,()=>this.setState(st=>({['ir'+id]:(st['ir'+id]+1)%IRS.length,['u'+id]:null,dirty:true}))),
+load:this.c('il'+id,e=>{const f=e.target.files&&e.target.files[0];if(!f)return;const name=f.name.replace(/\.[^.]+$/,'');try{e.target.value=''}catch(_){}
+if(!this.host){this.setState({['u'+id]:{n:name,m:'Your IR · '+Math.max(1,Math.round(f.size/1024))+' kB'},dirty:true});return}
+if(f.size>16*1024*1024){this.flash('That file is too big for an IR (over 16 MB).');return}
+this.syncedU[id]=name;this.setState({['u'+id]:{n:name,m:'Loading...'}});
+const rd=new FileReader();rd.onerror=()=>{this.syncedU[id]=null;this.setState({['u'+id]:null});this.flash('Could not read '+f.name)};
+rd.onload=()=>{const b=String(rd.result||''),i=b.indexOf(',');this.call('loadIR',id,name,i>=0?b.slice(i+1):'').then(r=>{if(r&&r.ok){this.syncedU[id]=r.name;this.setState({['u'+id]:{n:r.name,m:r.meta},dirty:true})}else{this.syncedU[id]=null;this.setState({['u'+id]:null});this.flash('IR '+id+': '+((r&&r.error)||'could not load that file'))}})};
+rd.readAsDataURL(f)}),
+pa:'Previous built-in IR in slot '+id,na:'Next built-in IR in slot '+id,la:'Load a WAV impulse response into slot '+id}};
+const el=s.eqLast?P[s.eqLast]:null;
+return {
+acc,mIn:meter(lin),mOutL:meter(loutL),mOutR:meter(loutR),
+toast:!!s.toast,toastTxt:s.toast,isApp:!!s.app,audioSettings:this.audioSettings,
+pages:[['tone','Tone page',true],['cab','Cab page',false]].map(a=>({aria:a[1],pr:String(s.page===a[0]),pick:this.c('pg'+a[0],()=>this.setState({page:a[0],menu:false,more:false})),fg:s.page===a[0]?'#f2f0f5':'#77737f',dot:s.page===a[0]?'#f2f0f5':'transparent',wave:a[2],cab:!a[2]})),
+hdrL:[this.kn('in'),Object.assign(this.kn('gate',on.gate?1:.4),{tog:true,t:this.tg('gate','Noise gate on/off')})],
+hdrR:[this.kn('out')],
+prevP:this.prevP,nextP:this.nextP,
+del:this.del,delOff:!isUser,delFg:!isUser?'#5d5a66':s.confirmDel?'#ff8f80':'#ece9f2',delTxt:s.confirmDel?'CONFIRM DELETE':'DELETE',delTip:isUser?'Delete this preset':'Factory presets can’t be deleted',
+save:this.save,saveOff:!s.dirty,saveFg:s.dirty?'#ece9f2':'#5d5a66',saveTxt:s.saved?'SAVED':'SAVE',saveTip:isUser?'Save changes to this preset':'Save your changes as a new preset',
+saveAs:this.saveAs,toggleMore:this.toggleMore,more:s.more,moreS:String(s.more),initP:this.initP,rename:this.rename,isUser,
+hdrZ:s.menu||s.more?12:6,anyMenu:s.menu||s.more,closeMenus:this.closeMenus,
+naming:s.naming,notNaming:!s.naming,nameVal:s.nameVal,onName:this.onName,nameKey:this.nameKey,commitName:this.commitName,cancelName:this.cancelName,nameRef:this.nameRef,
+toggleMenu:this.toggleMenu,menu:s.menu,menuS:String(s.menu),presetName:curName+(s.dirty?' *':''),
+factory:FP.map((x,i)=>{const sel=cu.k==='f'&&cu.i===i;return {n:x.n,d:x.d,sel:String(sel),bg:sel?'#323138':'transparent',pick:this.c('lf'+i,()=>this.load('f',i))}}),
+hasUser:s.user.length>0,
+userList:s.user.map((x,i)=>{const sel=cu.k==='u'&&cu.i===i;return {n:x.n,sel:String(sel),bg:sel?'#323138':'transparent',pick:this.c('lu'+i,()=>this.load('u',i))}}),
+isTone,isCab,midAria:isTone?'Frequency bands':'Cabinet and microphone',
+anT:this.tgv(s.an,this.flipAn,'Show spectrum analyzer'),
+gridMinor:GMIN,gridMajor:GMAJ,gridH:GHZ,anFill,
+bLow:isTone?this.line(C.lo):'',bMid:isTone?this.line(C.mi):'',bHigh:isTone?this.line(C.hi):'',bSum:isTone?this.line(C.sum):'',
+oL:on.low?1:.3,oM:on.mid?1:.3,oH:on.high?1:.3,
+fLabels:FL,handles,
+mods:[mod('low','LOW COMPRESSION',330,[cmp,this.kn('lX',on.low?1:.4),this.kn('lLvl',on.low?1:.4)]),mod('mid','MID DISTORTION',225,[this.kn('mDrv',on.mid?1:.4),this.kn('mLvl',on.mid?1:.4)]),mod('high','HIGH DISTORTION',330,[this.kn('hDrv',on.high?1:.4),this.kn('hX',on.high?1:.4),this.kn('hLvl',on.high?1:.4)])],
+eqT:this.tg('eq','Equalizer on/off'),eqOp:on.eq?1:.4,
+eqRead:el?(s.eqLast==='eHP'?'HIGH PASS  ':s.eqLast==='eLP'?'LOW PASS  ':el.l.replace('EQ ','')+'  ')+this.fmt(el,p[s.eqLast]):'',
+eqS:EQIDS.map(id=>{const d=this.spec(id),n=cl(this.norm(d,p[id]),0,1),txt=d.l+' '+this.fmt(d,p[id]);return {aria:txt,tip:txt,down:this.dn(id),key:this.ky(id),reset:this.rs(id),ty:((1-n)*84).toFixed(1)}}),
+cabT:this.tg('cab','Cab on/off'),cabOp:on.cab?1:.4,glow:rgba(acc,on.cab?.13:.04),irSlots:[slot('A',s.irA,s.uA),slot('B',s.irB,s.uB)],
+blend:this.sl('irBl'),blendTxt:this.fmt(P.irBl,bl),blA:bl<=50?'#f2f0f5':'#77737f',blB:bl>=50?'#f2f0f5':'#77737f',
+dist:this.sl('mDist'),distTxt:this.fmt(P.mDist,p.mDist),
+micType:mt.t+'  ·  '+(s.mic+1)+' / '+MICS.length,micName:mt.v,micDyn:mt.k===0,micCond:mt.k===1,micRib:mt.k===2,micPrev:this.micPrev,micNext:this.micNext,
+micDots:MICS.map((m,i)=>({aria:'Microphone '+(i+1)+': '+m.t.toLowerCase()+', '+m.v.toLowerCase(),pr:String(s.mic===i),pick:this.c('mc'+i,()=>this.setState({mic:i,dirty:true})),bg:s.mic===i?'#f2f0f5':'#4a4952'})),
+micDown:this.onMic,micKey:this.onMicKey,centerMic:this.centerMic,micX:mx.toFixed(1),micY:my.toFixed(1),bodyX:(180+Math.cos(ang)*196).toFixed(1),bodyY:(180+Math.sin(ang)*196).toFixed(1),ringR:Math.max(.5,mr*134).toFixed(1),
+micAria:'Mic position on the speaker. Drag, or use the arrow keys.',micTxt:'MIC ON '+(mr<.22?'THE CAP':mr<.5?'THE CAP EDGE':mr<.8?'THE CONE':'THE CONE EDGE')+'  ·  '+Math.round(mr*100)+' %'
+}}
+}
+</script>
+</body>
+</html>
