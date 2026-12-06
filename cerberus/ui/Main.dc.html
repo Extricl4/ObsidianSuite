@@ -164,7 +164,11 @@ a{color:#c9c3d6}a:hover{color:#ffffff}
 <radialGradient id="cbCone" cx="46%" cy="40%" r="62%"><stop offset="0" stop-color="#36353c"></stop><stop offset=".55" stop-color="#1f1e24"></stop><stop offset="1" stop-color="#0f0e12"></stop></radialGradient>
 <radialGradient id="cbCap" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#5a5862"></stop><stop offset=".5" stop-color="#2b2a31"></stop><stop offset="1" stop-color="#151419"></stop></radialGradient>
 <radialGradient id="cbBolt" cx="35%" cy="35%" r="70%"><stop offset="0" stop-color="#77737f"></stop><stop offset="1" stop-color="#2a292f"></stop></radialGradient>
-<pattern id="cbMesh" width="3" height="3" patternUnits="userSpaceOnUse"><rect width="3" height="3" fill="#cfcad8"></rect><circle cx="1.5" cy="1.5" r=".85" fill="#4d4a55"></circle></pattern>
+<pattern id="cbMesh" width="2.6" height="2.6" patternUnits="userSpaceOnUse"><rect width="2.6" height="2.6" fill="#a9a4b3"></rect><circle cx="1.3" cy="1.3" r=".82" fill="#2b2931"></circle></pattern>
+<pattern id="cbSlots" width="4" height="3.2" patternUnits="userSpaceOnUse"><rect width="4" height="3.2" fill="#a9a4b3"></rect><rect width="4" height="1.5" fill="#26252b"></rect></pattern>
+<radialGradient id="cbChrome" cx="35%" cy="30%" r="78%"><stop offset="0" stop-color="#77747f"></stop><stop offset=".45" stop-color="#3a3940"></stop><stop offset="1" stop-color="#111015"></stop></radialGradient>
+<radialGradient id="cbSphere" cx="36%" cy="32%" r="72%"><stop offset="0" stop-color="#ffffff" stop-opacity=".32"></stop><stop offset=".5" stop-color="#ffffff" stop-opacity="0"></stop><stop offset="1" stop-color="#000000" stop-opacity=".6"></stop></radialGradient>
+<radialGradient id="cbMicShadow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#000000" stop-opacity=".65"></stop><stop offset="1" stop-color="#000000" stop-opacity="0"></stop></radialGradient>
 </defs>
 <circle cx="180" cy="180" r="178" fill="url(#cbBasket)" stroke="#2f2e35" stroke-width="1"></circle>
 <circle cx="333.4" cy="243.5" r="3.2" fill="url(#cbBolt)" stroke="#0d0c10" stroke-width="1"></circle><circle cx="243.5" cy="333.4" r="3.2" fill="url(#cbBolt)" stroke="#0d0c10" stroke-width="1"></circle><circle cx="116.5" cy="333.4" r="3.2" fill="url(#cbBolt)" stroke="#0d0c10" stroke-width="1"></circle><circle cx="26.6" cy="243.5" r="3.2" fill="url(#cbBolt)" stroke="#0d0c10" stroke-width="1"></circle><circle cx="26.6" cy="116.5" r="3.2" fill="url(#cbBolt)" stroke="#0d0c10" stroke-width="1"></circle><circle cx="116.5" cy="26.6" r="3.2" fill="url(#cbBolt)" stroke="#0d0c10" stroke-width="1"></circle><circle cx="243.5" cy="26.6" r="3.2" fill="url(#cbBolt)" stroke="#0d0c10" stroke-width="1"></circle><circle cx="333.4" cy="116.5" r="3.2" fill="url(#cbBolt)" stroke="#0d0c10" stroke-width="1"></circle>
@@ -177,13 +181,22 @@ a{color:#c9c3d6}a:hover{color:#ffffff}
 <circle cx="180" cy="180" r="52" fill="#0d0c10" fill-opacity="0.6"></circle>
 <circle cx="180" cy="180" r="47" fill="url(#cbCap)" stroke="#3a3940" stroke-width="1"></circle>
 <ellipse cx="166" cy="164" rx="20" ry="11" fill="#ffffff" fill-opacity="0.06" transform="rotate(-30 166 164)"></ellipse>
-<circle cx="180" cy="180" r="{{ringR}}" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1" stroke-dasharray="2 5"></circle>
-<line x1="{{micX}}" y1="{{micY}}" x2="{{bodyX}}" y2="{{bodyY}}" stroke="#0b0a0e" stroke-width="22" stroke-linecap="round"></line>
-<line x1="{{micX}}" y1="{{micY}}" x2="{{bodyX}}" y2="{{bodyY}}" stroke="#2c2b31" stroke-width="18" stroke-linecap="round"></line>
-<line x1="{{micX}}" y1="{{micY}}" x2="{{bodyX}}" y2="{{bodyY}}" stroke="#ffffff" stroke-opacity="0.07" stroke-width="5" stroke-linecap="round"></line>
-<circle cx="{{micX}}" cy="{{micY}}" r="26" fill="{{acc}}" fill-opacity="0.22"></circle>
-<circle cx="{{micX}}" cy="{{micY}}" r="15" fill="#0b0a0e"></circle>
-<circle cx="{{micX}}" cy="{{micY}}" r="12.5" fill="url(#cbMesh)" stroke="#8d8996" stroke-width="1.5"></circle>
+<circle cx="180" cy="180" r="{{ringR}}" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="1" stroke-dasharray="2 5"></circle>
+<circle cx="{{micX}}" cy="{{micY}}" r="31" fill="{{acc}}" fill-opacity="0.10"></circle>
+<circle cx="{{micX}}" cy="{{micY}}" r="31" fill="none" stroke="{{acc}}" stroke-opacity="0.5" stroke-width="1"></circle>
+<ellipse cx="{{shX}}" cy="{{shY}}" rx="27" ry="25" fill="url(#cbMicShadow)"></ellipse>
+<g opacity="{{roundOp}}">
+<circle cx="{{micX}}" cy="{{micY}}" r="{{bodyR}}" fill="url(#cbChrome)" stroke="#09080b" stroke-width="1.5"></circle>
+<circle cx="{{micX}}" cy="{{micY}}" r="{{rimR}}" fill="none" stroke="{{rimC}}" stroke-width="1.6"></circle>
+<circle cx="{{micX}}" cy="{{micY}}" r="{{grR}}" fill="url(#cbMesh)"></circle>
+<circle cx="{{micX}}" cy="{{micY}}" r="{{grR}}" fill="url(#cbSphere)"></circle>
+</g>
+<g opacity="{{ribOp}}">
+<rect x="{{rbX}}" y="{{rbY}}" width="26" height="34" rx="6" fill="url(#cbChrome)" stroke="#09080b" stroke-width="1.5"></rect>
+<rect x="{{rgX}}" y="{{rgY}}" width="18" height="26" rx="3" fill="url(#cbSlots)"></rect>
+<rect x="{{rgX}}" y="{{rgY}}" width="18" height="26" rx="3" fill="url(#cbSphere)"></rect>
+</g>
+<circle cx="{{spX}}" cy="{{spY}}" r="2.2" fill="#ffffff" fill-opacity="0.5"></circle>
 </svg>
 </button>
 <div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; color: #a9a5b3; white-space: nowrap">{{micTxt}}</div>
@@ -479,7 +492,7 @@ const cmp=Object.assign(this.kn('lCmp',on.low?1:.4),{led:true,ledC:on.low?'rgba(
 const mod=(key,name,w,knobs)=>({name,w,t:this.tg(key,name+' on/off'),knobs});
 const cu=s.cur,curName=this.curName(),isUser=cu.k==='u';
 const bl=p.irBl,mr=Math.min(1,Math.hypot(s.pos.x,s.pos.y)),mt=MICS[s.mic];
-const ang=mr<.06?Math.PI/4:Math.atan2(s.pos.y,s.pos.x),mx=180+s.pos.x*134,my=180+s.pos.y*134;
+const mx=180+s.pos.x*134,my=180+s.pos.y*134,cond=mt.k===1,rib=mt.k===2,grR=cond?15.5:12.5;
 const slot=(id,idx,u)=>{const ir=IRS[idx],act=id==='A'?bl<100:bl>0;return {id,name:u?u.n:ir.n,meta:u?u.m:ir.m,bb:act?'#ece9f2':'#4a4952',bf:act?'#f2f0f5':'#77737f',bd:act?'#3a3940':'#26252b',
 prev:this.c('ip'+id,()=>this.setState(st=>({['ir'+id]:(st['ir'+id]+IRS.length-1)%IRS.length,['u'+id]:null,dirty:true}))),
 next:this.c('in'+id,()=>this.setState(st=>({['ir'+id]:(st['ir'+id]+1)%IRS.length,['u'+id]:null,dirty:true}))),
@@ -523,7 +536,7 @@ blend:this.sl('irBl'),blendTxt:this.fmt(P.irBl,bl),blA:bl<=50?'#f2f0f5':'#77737f
 dist:this.sl('mDist'),distTxt:this.fmt(P.mDist,p.mDist),
 micType:mt.t+'  ·  '+(s.mic+1)+' / '+MICS.length,micName:mt.v,micDyn:mt.k===0,micCond:mt.k===1,micRib:mt.k===2,micPrev:this.micPrev,micNext:this.micNext,
 micDots:MICS.map((m,i)=>({aria:'Microphone '+(i+1)+': '+m.t.toLowerCase()+', '+m.v.toLowerCase(),pr:String(s.mic===i),pick:this.c('mc'+i,()=>this.setState({mic:i,dirty:true})),bg:s.mic===i?'#f2f0f5':'#4a4952'})),
-micDown:this.onMic,micKey:this.onMicKey,centerMic:this.centerMic,micX:mx.toFixed(1),micY:my.toFixed(1),bodyX:(180+Math.cos(ang)*196).toFixed(1),bodyY:(180+Math.sin(ang)*196).toFixed(1),ringR:Math.max(.5,mr*134).toFixed(1),
+micDown:this.onMic,micKey:this.onMicKey,centerMic:this.centerMic,micX:mx.toFixed(1),micY:my.toFixed(1),shX:(mx+6).toFixed(1),shY:(my+8).toFixed(1),roundOp:rib?0:1,ribOp:rib?1:0,bodyR:cond?20:17,grR,rimR:cond?16.9:13.7,rimC:cond?'#b89a5e':'#1a191e',rbX:(mx-13).toFixed(1),rbY:(my-17).toFixed(1),rgX:(mx-9).toFixed(1),rgY:(my-13).toFixed(1),spX:(rib?mx-5:mx-grR*.36).toFixed(1),spY:(rib?my-9:my-grR*.42).toFixed(1),ringR:Math.max(.5,mr*134).toFixed(1),
 micAria:'Mic position on the speaker. Drag, or use the arrow keys.',micTxt:'MIC ON '+(mr<.22?'THE CAP':mr<.5?'THE CAP EDGE':mr<.8?'THE CONE':'THE CONE EDGE')+'  ·  '+Math.round(mr*100)+' %'
 }}
 }
