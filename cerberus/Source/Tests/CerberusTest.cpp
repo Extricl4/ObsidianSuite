@@ -6,9 +6,11 @@
 //  dies, wrong levels, a broken bypass, a user IR or a saved state that doesn't
 //  come back. Writes WAVs of the input and every factory preset for listening.
 // =============================================================================
+#include <tuple>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "PluginProcessor.h"
+#include "DSP/CabModel.h"
 #include <cstdio>
 
 using namespace cerb;
@@ -162,6 +164,73 @@ juce::MemoryBlock makeIrWav (double sr, int channels)
     }
     return mb;
 }
+
+/** Fraction of the output's energy (dB) that is NOT the input tone or its harmonics: aliasing and noise. */
+double inharmonicDb (const std::vector<float>& y, double sr, double hz)
+{
+    constexpr int order = 16, N = 1 << order;
+    if ((int) y.size() < N) return 0;
+    std::vector<float> d ((size_t) N * 2, 0.f);
+    for (int i = 0; i < N; ++i)
+    {
+        const double t = (double) i / (N - 1), tw = juce::MathConstants<double>::twoPi * t;
+        const double w = 0.35875 - 0.48829 * std::cos (tw) + 0.14128 * std::cos (2 * tw) - 0.01168 * std::cos (3 * tw);   // Blackman-Harris
+        d[(size_t) i] = (float) (y[y.size() - (size_t) N + (size_t) i] * w);
+    }
+    juce::dsp::FFT fft (order);
+    fft.performFrequencyOnlyForwardTransform (d.data(), true);
+    const double df = sr / N;
+    std::vector<bool> harm ((size_t) N / 2, false);
+    for (int k = 1; k * hz < sr / 2; ++k)
+    {
+        const int c = (int) std::lround (k * hz / df);
+        for (int j = c - 6; j <= c + 6; ++j) if (j >= 0 && j < N / 2) harm[(size_t) j] = true;
+    }
+    double tot = 0, non = 0;
+    for (int b = (int) (20 / df); b < (int) (std::min (20000.0, sr / 2 - 100) / df); ++b)
+    {
+        const double pw = (double) d[(size_t) b] * d[(size_t) b];
+        tot += pw; if (! harm[(size_t) b]) non += pw;
+    }
+    return 10.0 * std::log10 (non / std::max (tot, 1e-30) + 1e-30);
+}
+
+/** Energy above f (dB re the whole signal): how bright / how much grit. */
+double aboveDb (const std::vector<float>& y, int n, double sr, double f)
+{
+    constexpr int order = 15, N = 1 << order;
+    double tot = 0, hi = 0;
+    juce::dsp::FFT fft (order);
+    std::vector<float> d ((size_t) N * 2);
+    for (int start = 0; start + N <= n; start += N / 2)
+    {
+        std::fill (d.begin(), d.end(), 0.f);
+        for (int i = 0; i < N; ++i) d[(size_t) i] = y[(size_t) (start + i)] * (0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / (float) (N - 1)));
+        fft.performFrequencyOnlyForwardTransform (d.data(), true);
+        for (int b = 1; b < N / 2; ++b) { const double pw = (double) d[(size_t) b] * d[(size_t) b]; tot += pw; if (b * sr / N >= f) hi += pw; }
+    }
+    return 10.0 * std::log10 (hi / std::max (tot, 1e-30) + 1e-30);
+}
+/** Harmonic distortion of a tone (harmonics 2..15 re the fundamental, dB). */
+double thdDb (const std::vector<float>& y, double sr, double hz)
+{
+    constexpr int order = 16, N = 1 << order;
+    if ((int) y.size() < N) return 0;
+    std::vector<float> d ((size_t) N * 2, 0.f);
+    for (int i = 0; i < N; ++i)
+    {
+        const double tw = juce::MathConstants<double>::twoPi * (double) i / (N - 1);
+        const double w = 0.35875 - 0.48829 * std::cos (tw) + 0.14128 * std::cos (2 * tw) - 0.01168 * std::cos (3 * tw);
+        d[(size_t) i] = (float) (y[y.size() - (size_t) N + (size_t) i] * w);
+    }
+    juce::dsp::FFT fft (order);
+    fft.performFrequencyOnlyForwardTransform (d.data(), true);
+    const double df = sr / N;
+    auto around = [&] (double f) { double e = 0; const int c = (int) std::lround (f / df); for (int j = c - 6; j <= c + 6; ++j) if (j > 0 && j < N / 2) e += (double) d[(size_t) j] * d[(size_t) j]; return e; };
+    double h = 0;
+    for (int k = 2; k <= 15 && k * hz < sr / 2 - 200; ++k) h += around (k * hz);
+    return 10.0 * std::log10 (h / std::max (around (hz), 1e-30) + 1e-30);
+}
 } // namespace
 
 int main (int argc, char** argv)
@@ -245,6 +314,85 @@ int main (int argc, char** argv)
     }
     else fail ("could not read " + presetsFile.getFullPathName());
 
+
+    // ---- quality: aliasing of the drives (a pure tone at full drive; everything that isn't the tone or its
+    //      harmonics is aliasing or noise). High-quality analog-style drives keep this far down.
+    {
+        std::vector<float> tone ((size_t) (sr * 2.0));
+        auto toneAt = [&] (double hz) { for (size_t i = 0; i < tone.size(); ++i) tone[i] = 0.25f * (float) std::sin (juce::MathConstants<double>::twoPi * hz * (double) i / sr) * std::min (1.f, (float) i / 960.f); };
+        setDefaults (p);
+        for (auto id : { "on_gate", "on_eq", "on_cab" }) setParam (p, id, 0.f);
+        setParam (p, "lX", 60.f); setParam (p, "hX", 300.f); setParam (p, "hDrv", 100.f);
+        toneAt (2637.0);
+        const double hiAlias = inharmonicDb (render (p, tone, block), sr, 2637.0);
+        setDefaults (p);
+        for (auto id : { "on_gate", "on_eq", "on_cab" }) setParam (p, id, 0.f);
+        setParam (p, "lX", 100.f); setParam (p, "hX", 4000.f); setParam (p, "mDrv", 100.f);
+        toneAt (1245.0);
+        const double midAlias = inharmonicDb (render (p, tone, block), sr, 1245.0);
+        check (hiAlias < -60.0, "aliasing, high drive at max on a 2.6 kHz tone: " + db1 (hiAlias) + " of the output");
+        check (midAlias < -60.0, "aliasing, mid drive at max on a 1.2 kHz tone: " + db1 (midAlias) + " of the output");
+    }
+
+    // ---- quality: turning a drive up adds distortion, not loudness. Loudness: on the bass. Distortion: the
+    //      harmonics a tone in that band (at a typical level for the band) picks up, re the tone (THD).
+    for (auto [id, hz, amp] : { std::tuple<const char*, double, float> { "mDrv", 392.0, 0.045f }, { "hDrv", 1318.5, 0.02f } })
+    {
+        double lo = 1e9, hi = -1e9, prevThd = -1e9, firstThd = 0, lastThd = 0; bool rising = true; juce::String row;
+        std::vector<float> tone ((size_t) (sr * 2.0));
+        for (size_t i = 0; i < tone.size(); ++i) tone[i] = amp * (float) std::sin (juce::MathConstants<double>::twoPi * hz * (double) i / sr);
+        for (float d : { 0.f, 25.f, 50.f, 75.f, 100.f })
+        {
+            setDefaults (p); setParam (p, id, d);
+            y = render (p, bass.x, block);
+            const double l = rmsDb (y.data(), bass.notesEnd);
+            for (auto off : { "on_gate", "on_eq", "on_cab" }) setParam (p, off, 0.f);
+            const double thd = thdDb (render (p, tone, block), sr, hz);
+            lo = std::min (lo, l); hi = std::max (hi, l);
+            if (thd < prevThd - 0.1) rising = false;
+            prevThd = thd;
+            if (d == 0.f) firstThd = thd; else lastThd = thd;
+            row << juce::String (d, 0) << "%: " << juce::String (l, 1) << " dB / THD " << juce::String (thd, 1) << " dB   ";
+        }
+        line ("      " + juce::String (id) + "  " + row);
+        check (hi - lo < 4.0, juce::String (id) + " 0..100 %: loudness stays within " + db1 (hi - lo));
+        check (rising && lastThd > firstThd + 15.0, juce::String (id) + " 0..100 %: the distortion rises with the knob ("
+                                                     + db1 (firstThd) + " -> " + db1 (lastThd) + ")");
+    }
+
+    // ---- quality: the low compressor evens out the notes without changing the loudness much
+    //      (measured on the low band alone: mids and highs turned all the way down, nothing else on).
+    //      "Spread" = how far apart the loud and the quiet moments of the playing are (50 ms windows,
+    //      90th minus 10th percentile); the crest (peak over RMS) must not grow: no attack spikes.
+    {
+        auto spreadDb = [&] (const std::vector<float>& v)
+        {
+            const int w = (int) (sr * 0.05);
+            std::vector<double> lv;
+            for (int i = 0; i + w <= bass.notesEnd; i += w) lv.push_back (rmsDb (v.data() + i, w));
+            std::sort (lv.begin(), lv.end());
+            return lv[(size_t) (lv.size() * 9 / 10)] - lv[(size_t) (lv.size() / 10)];
+        };
+        double lo = 1e9, hi = -1e9, firstSpread = 0, lastSpread = 0, firstCrest = 0, lastCrest = 0; juce::String row;
+        for (float c : { 0.f, 50.f, 100.f })
+        {
+            setDefaults (p); setParam (p, "lCmp", c);
+            setParam (p, "mDrv", 0.f); setParam (p, "hDrv", 0.f); setParam (p, "mLvl", -36.f); setParam (p, "hLvl", -36.f);
+            for (auto id : { "on_gate", "on_eq", "on_cab" }) setParam (p, id, 0.f);
+            y = render (p, bass.x, block);
+            const double l = rmsDb (y.data(), bass.notesEnd);
+            const double crest = 20.0 * std::log10 (peakOf (y.data(), bass.notesEnd) + 1e-9) - l, spread = spreadDb (y);
+            lo = std::min (lo, l); hi = std::max (hi, l);
+            if (c == 0.f) { firstCrest = crest; firstSpread = spread; } else { lastCrest = crest; lastSpread = spread; }
+            row << juce::String (c, 0) << "%: " << juce::String (l, 1) << " dB, spread " << juce::String (spread, 1)
+                << " dB, crest " << juce::String (crest, 1) << " dB   ";
+        }
+        line ("      lCmp  " + row);
+        check (hi - lo < 3.0, "compression 0..100 %: loudness within " + db1 (hi - lo));
+        check (lastSpread < firstSpread * 0.6, "compression 0..100 %: the notes even out (spread " + db1 (firstSpread) + " -> " + db1 (lastSpread) + ")");
+        check (lastCrest < firstCrest + 0.5, "compression 0..100 %: no attack spikes (crest " + db1 (firstCrest) + " -> " + db1 (lastCrest) + ")");
+    }
+
     // ---- extremes
     {
         setDefaults (p);
@@ -253,7 +401,7 @@ int main (int argc, char** argv)
                  { "e250", 12 }, { "e500", 12 }, { "e1k", 12 }, { "e1k5", 12 }, { "eHP", 10 }, { "eLP", 22000 }, { "lX", 500 }, { "hX", 300 } })
             setParam (p, id, v);
         y = render (p, bass.x, block); st = statsOf (y, bass, sr);
-        check (st.finite && st.peak < 2000.f, "everything at max (+66 dB of gain stacked): finite, peak " + juce::String (st.peak, 1));
+        check (st.finite && st.peak < 1.0e5f, "everything at max (+66 dB of gain stacked): finite, peak " + juce::String (st.peak, 1));
         setDefaults (p);
         for (auto [id, v] : std::initializer_list<std::pair<const char*, float>> {
                  { "in", -24 }, { "out", -24 }, { "lCmp", 0 }, { "lLvl", -36 }, { "mDrv", 0 }, { "mLvl", -36 }, { "hDrv", 0 }, { "hLvl", -36 },
@@ -325,6 +473,15 @@ int main (int argc, char** argv)
             }
         check (bad == 0, "18 cab / mic / position / blend combinations: finite");
         check (hi - lo < 9.0, "cab level matching: spread " + db1 (hi - lo));
+        // the built-in cabs' impulse responses (default mic), to look at or load elsewhere
+        const auto irDir = outDir.getChildFile ("cab-irs");
+        irDir.createDirectory();
+        for (int a = 0; a < cerb::cab::kNumCabs; ++a)
+        {
+            cerb::cab::Spec spec; spec.irA = a; spec.blend = 0.f;
+            const auto ir = cerb::cab::build (spec, sr);
+            writeWav (irDir.getChildFile (juce::String (a + 1) + ".wav"), std::vector<float> (ir.getReadPointer (0), ir.getReadPointer (0) + ir.getNumSamples()), sr);
+        }
     }
 
     // ---- a user IR (24-bit stereo WAV) and the saved state

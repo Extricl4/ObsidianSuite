@@ -76,7 +76,7 @@ juce_add_plugin(Cerberus
 
 set(CERBERUS_DSP
     Source/Params.cpp Source/Params.h
-    Source/DSP/Core.h Source/DSP/Gate.h Source/DSP/Analyzer.h
+    Source/DSP/Core.h Source/DSP/Gate.h Source/DSP/Analyzer.h Source/DSP/Drive.h
     Source/DSP/CabModel.cpp Source/DSP/CabModel.h
     Source/DSP/Engine.cpp Source/DSP/Engine.h
     Source/PluginProcessor.cpp Source/PluginProcessor.h)

@@ -26,6 +26,23 @@ const Mic kMics[kNumMics] = {
     { 0.75f, -3.0f,  1.5f },   // Ribbon Warm
     { 0.65f, -4.5f,  2.0f },   // Ribbon Dark
 };
+/** What makes a drawn cab sound like a recorded one: how the box is built. */
+struct Body
+{
+    float port;         // port tuning (Hz); 0 = sealed
+    float dims[3];      // inside height, width, depth (m): the box's standing waves
+    float spacing;      // centre-to-centre distance of neighbouring speakers (m); 0 = a single speaker
+    unsigned seed;      // which cone: where its break-up peaks and dips land
+};
+const Body kBody[kNumCabs] = {
+    {  0.f, { 1.22f, 0.60f, 0.48f }, 0.27f, 0x8a10u },   // Classic 8x10: sealed, tall
+    { 52.f, { 0.58f, 0.58f, 0.40f }, 0.27f, 0x4a10u },   // Vintage 4x10: ported
+    { 46.f, { 0.72f, 0.44f, 0.40f }, 0.33f, 0x2c12u },   // Modern 2x12: ported
+    { 38.f, { 0.68f, 0.56f, 0.46f }, 0.00f, 0x1f15u },   // Deep 1x15: ported, one big cone
+    {  0.f, { 0.74f, 0.74f, 0.34f }, 0.31f, 0x4c12u },   // Guitar 4x12: closed back
+    { 42.f, { 0.98f, 0.60f, 0.46f }, 0.27f, 0x6a10u },   // Obsidian 6x10: ported
+};
+
 constexpr float kDefaultR = 0.3945f;     // the default mic position (0.34, -0.2), as a distance from the centre
 constexpr float kDefaultDist = 0.2f;
 
@@ -35,6 +52,53 @@ inline float bell (float f, float c, float g, float bw) { const float l = std::l
 inline float radius (const Spec& s) { return std::min (1.f, std::hypot (s.posX, s.posY)); }
 inline float distDb (float f, float d) { return bell (f, 110.f, (1.f - d) * 4.f, .7f) - d * 2.f; }   // proximity: close = more low end
 const Mic& micOf (const Spec& s) { return kMics[juce::jlimit (0, kNumMics - 1, s.mic)]; }
+
+/** A direct sound plus one quieter, later copy of itself (a > 0: how loud, above fc it fades out):
+    the ripple that leaves in the spectrum (dB). Minimum-phase, so the IR gets the echo back. */
+inline float echoDb (float f, float delayMs, float a, float fc)
+{
+    const float af = a / std::sqrt (1.f + (f / fc) * (f / fc));
+    const float c = std::cos (juce::MathConstants<float>::twoPi * f * delayMs * 0.001f);
+    return 10.f * std::log10 (std::max (1.0e-4f, 1.f + af * af + 2.f * af * c));
+}
+
+/** The details a real cab adds on top of its tone curve (dB): the port or the sealed box's low end,
+    the box's standing waves, the cone breaking up (narrow peaks and dips above ~1 kHz, different on
+    every cab and wherever the mic points), the neighbouring speakers and the reflection off the
+    floor/baffle that arrives later the further away the mic is. */
+float realismDb (int cab, const Spec& s, float f, float lp)
+{
+    const auto& b = kBody[cab];
+    const float r = radius (s), d = juce::jlimit (0.f, 1.f, s.dist);
+    float db = 0.f;
+    // low end: a ported cab digs deeper, then falls off steeply below the port (and rings a little)
+    if (b.port > 0.f) db += hpdB (f, b.port * 0.9f, 4) - hpdB (f, kCabs[cab].lo, 2) + bell (f, b.port * 1.12f, 1.8f, .22f);
+    else              db += bell (f, kCabs[cab].lo * 1.6f, 1.0f, .35f);
+    // standing waves inside the box (damped by the stuffing: small, narrow)
+    for (float L : b.dims)
+        for (int m = 1; m <= 2; ++m)
+            db += bell (f, 343.f / (2.f * L) * (float) m, m == 1 ? 1.3f : 0.7f, .07f);
+    // cone break-up: a seeded set of narrow peaks and dips. Strongest at the centre of the cone,
+    // and they move a little with the mic, like on a real speaker.
+    unsigned x = b.seed * 2654435761u + 12345u;
+    auto rnd = [&x] { x ^= x << 13; x ^= x >> 17; x ^= x << 5; return (float) (x & 0xffffff) / (float) 0x1000000; };
+    const float top = std::min (9000.f, lp * 1.6f), lo = 850.f;
+    const float amount = 1.25f - 0.65f * r;
+    constexpr int kPeaks = 14;
+    for (int i = 0; i < kPeaks; ++i)
+    {
+        const float t = ((float) i + 0.15f + 0.7f * rnd()) / (float) kPeaks;
+        const float wob = 1.f + 0.035f * (s.posX * std::cos (2.1f * (float) i) + s.posY * std::sin (1.7f * (float) i));
+        const float fc = lo * std::pow (top / lo, t) * wob;
+        const bool dip = rnd() < 0.38f;
+        const float g = (dip ? -(1.5f + 3.5f * rnd()) : (1.2f + 3.8f * rnd())) * amount;
+        db += bell (f, fc, g, .035f + .05f * rnd());
+    }
+    // the speakers next to the one being miked, and the floor/baffle reflection (later and louder when far)
+    if (b.spacing > 0.f) db += echoDb (f, b.spacing / 343.f * 1000.f, 0.22f, 1200.f);
+    db += echoDb (f, 0.35f + 2.4f * d, 0.10f + 0.28f * d, 2500.f);
+    return db;
+}
 
 // ---------------------------------------------------------------- a small double-precision FFT
 using cd = std::complex<double>;
@@ -124,6 +188,12 @@ std::vector<float> slotIR (int cab, const std::vector<float>* user, const Spec& 
 } // namespace
 
 float builtinDb (int cab, const Spec& s, float f)
+{
+    cab = juce::jlimit (0, kNumCabs - 1, cab);
+    return toneDb (cab, s, f) + realismDb (cab, s, f, kCabs[cab].lp * (1.3f - .7f * radius (s)) * micOf (s).lp);
+}
+
+float toneDb (int cab, const Spec& s, float f)
 {
     const auto& c = kCabs[juce::jlimit (0, kNumCabs - 1, cab)];
     const auto& m = micOf (s);

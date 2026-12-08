@@ -5,12 +5,15 @@ The bass is split into three bands that are processed separately and mixed back 
 
 | Band | What happens | Controls |
 |---|---|---|
-| **Low** (below LOW PASS) | stays clean, held steady by a bus compressor | COMPRESSION, LOW PASS, LOW LEVEL |
-| **Mid** | tube-style drive (4x oversampled) | MID DRIVE, MID LEVEL |
-| **High** (above HIGH PASS) | hard clipper for grind and clank (4x oversampled) | HIGH DRIVE, HIGH PASS, HIGH LEVEL |
+| **Low** (below LOW PASS) | stays clean, evened out by an opto-style compressor (with look-ahead, so it catches the pick attack) | COMPRESSION, LOW PASS, LOW LEVEL |
+| **Mid** | two-stage tube preamp with sag | MID DRIVE, MID LEVEL |
+| **High** (above HIGH PASS) | diode + hard-clip grind circuit with an anti-fizz dip, for grind and clank | HIGH DRIVE, HIGH PASS, HIGH LEVEL |
 
 Then an **EQUALIZER** (high pass, 250 / 500 / 1000 / 1500 Hz, low pass) and the **CAB** page:
 two IR slots (six built-in cabs, or load your own .wav), A/B blend, six mics, mic position on the speaker and distance.
+The drives run 8x oversampled with anti-aliased clipping (ADAA), so even full drive stays clean of digital
+fizz. DRIVE adds grit, not volume: each circuit is measured when the plugin starts and its level put back
+(a touch louder at the very top, like a real drive), so the band levels set the mix.
 INPUT, a bass-tuned noise GATE and OUTPUT sit at the top, with factory presets
 (Djent, Prog, Metal, Rock, Fuzz, Motown, Slow clean, Slap) and your own presets.
 
@@ -21,7 +24,8 @@ It contains:
 - `CERBERUS.vst3`: copy it to `C:\Program Files\Common Files\VST3\`, then rescan plugins in your DAW (Cubase: Studio > VST Plug-in Manager).
 - `CERBERUS.exe`: the standalone app. The gear at the top right opens the audio settings (pick your interface,
   e.g. *Focusrite USB ASIO*, and the input your bass is on). On first launch it picks ASIO by itself if a driver is installed.
-- `sounds\`: a test bass played through every factory preset (made by the engine test).
+- `sounds\`: a test bass played through every factory preset (made by the engine test), and
+  `sounds\cab-irs\`: the six built-in cabs as .wav impulse responses.
 - `test.log`: the engine test's report.
 
 ## Using it
@@ -32,17 +36,21 @@ It contains:
 - Presets: the arrows step through them; SAVE AS names a new one; SAVE / DELETE work on your own presets.
   Your presets are kept on this PC (they are shared by the app and the VST3).
 - The whole state (settings, your loaded IRs, the preset name) is saved with the DAW project.
-- Latency: 61 samples at 48 kHz (~1.3 ms, from the oversampling), reported to the DAW.
+- Latency: 65 samples at 48 kHz (~1.4 ms, from the oversampling), reported to the DAW.
 
 ## How it's built
 - `ui/Main.dc.html` is the design (the canvas artboard "CERBERUS · UI v1"). `python3 tools/make_ui.py` turns it into
   `WebUI/index.html` (one self-contained page: Preact + htm, the Inter font) and `Tests/presets.json`.
   The same page runs on the canvas (by itself) and in the plugin (talking to the engine through `window.__JUCE__`).
-- `Source/DSP/Engine.*` is the sound; `Source/DSP/CabModel.*` makes the cab IRs (built-in cabs are tone curves turned
-  into minimum-phase IRs; user IRs get a gentle mic/position correction); `Source/DSP/Gate.h` is the Obsidian gate tuned for bass.
+- `Source/DSP/Engine.*` is the sound (bands, compressor, oversampling, EQ, cab); `Source/DSP/Drive.h` the two drive
+  circuits; `Source/DSP/CabModel.*` makes the cab IRs (built-in cabs: a tone curve plus the box's port, standing waves,
+  cone break-up and reflections, turned into a minimum-phase IR; user IRs get a gentle mic/position correction);
+  `Source/DSP/Gate.h` is the Obsidian gate tuned for bass.
 - `Source/PluginEditor.*` is the window (WebView2) and the bridge: native function `cerberusCall`, event `cerb`.
 - `Source/Standalone/StandaloneApp.cpp` is the app (no JUCE options bar, input never muted, ASIO first).
 - `Source/Tests/CerberusTest.cpp` is the offline engine test CI runs: `CerberusTest <out folder> [presets.json]`.
+  Besides levels and safety it checks the sound: aliasing at full drive, drive adds distortion but not loudness,
+  the compressor evens out the notes without attack spikes, presets within a few dB of each other.
 - Set `CERBERUS_UITEST=<report file>` and start the app to check the page ↔ engine link (it writes a report and quits).
 
 Build locally (Windows): `build_windows.bat`, or `cmake -B build -A x64` then `cmake --build build --config Release`.

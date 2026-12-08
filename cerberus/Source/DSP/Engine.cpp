@@ -6,45 +6,111 @@ using namespace dsp;
 
 namespace
 {
-constexpr float kBias = 0.22f;                 // mid drive: asymmetry (even harmonics, tube-like)
-inline float shapeHigh (float u)               // high drive: cubic clipper, flat-topped above 1.5
-{
-    u = clampf (u, -1.5f, 1.5f);
-    return u - u * u * u * (1.f / 6.75f);
-}
 inline float dbg (float db)                    { return std::exp (db * 0.11512925f); }
 } // namespace
 
 // ------------------------------------------------------------------------- compressor
 void BassComp::prepare (double s)
 {
-    det = 1.f - std::exp (-1.f / (0.020f * (float) s));
-    att = std::exp (-1.f / (0.010f * (float) s));
-    rel = std::exp (-1.f / (0.150f * (float) s));
+    const float sr = (float) s;
+    rmsK = 1.f - std::exp (-1.f / (0.025f * sr));                      // long enough not to ripple on a low B
+    pkA = std::exp (-1.f / (0.0005f * sr)); pkR = std::exp (-1.f / (0.060f * sr));
+    att = std::exp (-1.f / (0.001f * sr));
+    relFast = std::exp (-1.f / (0.070f * sr)); relSlow = std::exp (-1.f / (0.550f * sr));
+    susK = 1.f - std::exp (-1.f / (0.800f * sr));
     fade.reset (s, 20.f, 1.f);
     reset();
 }
 
-void BassComp::process (float* x, int n, float a, bool on)
+float BassComp::curve (float lev, float thr, float ratio, float knee)
+{
+    const float over = lev - thr, slope = 1.f / ratio - 1.f;
+    if (over <= -knee * 0.5f) return 0.f;
+    if (over < knee * 0.5f) return slope * (over + knee * 0.5f) * (over + knee * 0.5f) / (2.f * knee);
+    return slope * over;
+}
+
+void BassComp::computeGain (const float* x, float* gain, int n, float a, bool on)
 {
     fade.set (on ? 1.f : 0.f);
     a = clampf (a, 0.f, 1.f);
-    const float thr = -12.f - 30.f * a, ratio = 1.f + 7.f * a, knee = 8.f, slope = 1.f / ratio - 1.f, makeup = 6.f * a;
+    const float thr = -10.f - 32.f * a, ratio = 1.f + 9.f * a, knee = 6.f;
+    const float makeup = -0.9f * curve (-27.f, thr, ratio, knee);         // a typical bass low band reads about -27 dB here
     float most = 0.f;
     for (int i = 0; i < n; ++i)
     {
-        ms += det * (x[i] * x[i] - ms);
-        const float lev = 10.f * std::log10 (ms + 1.0e-12f) + 3.f;      // RMS -> roughly peak
-        const float over = lev - thr;
-        float gr = 0.f;
-        if (over > -knee * 0.5f)
-            gr = over < knee * 0.5f ? slope * (over + knee * 0.5f) * (over + knee * 0.5f) / (2.f * knee) : slope * over;
-        grS = gr < grS ? att * (grS - gr) + gr : rel * (grS - gr) + gr;
+        const float v = x[i];
+        ms += rmsK * (v * v - ms);
+        const float av = std::abs (v);
+        pk = av > pk ? pkA * (pk - av) + av : pkR * (pk - av) + av;
+        // peak and RMS together: the peak part catches the pick attack, the RMS part sets the body
+        const float levDb = 10.f * std::log10 (std::max (ms * 2.f, pk * pk * 0.5f) + 1.0e-12f);
+        const float gr = curve (levDb, thr, ratio, knee);
+        if (gr < grS) grS = att * (grS - gr) + gr;
+        else
+        {
+            const float rel = relFast + (relSlow - relFast) * sustain;      // the longer it squeezes, the slower it lets go
+            grS = rel * (grS - gr) + gr;
+        }
+        sustain += susK * (std::min (1.f, -grS / 6.f) - sustain);
         const float w = fade.next();
-        x[i] *= 1.f + w * (dbg (grS + makeup) - 1.f);
+        gain[i] = 1.f + w * (dbg (grS + makeup) - 1.f);
         most = std::min (most, grS * w);
     }
     lastGr = -most;
+}
+
+// ------------------------------------------------------------------------- drive level calibration
+
+float DriveCal::makeupDb (float gDb) const
+{
+    const float f = clampf (gDb / kStepDb, 0.f, (float) (kPoints - 1));
+    const int i = std::min ((int) f, kPoints - 2);
+    return db[(size_t) i] + (f - (float) i) * (db[(size_t) i + 1] - db[(size_t) i]);
+}
+
+namespace
+{
+/** Plays two plucked notes made of a band's harmonics (at a typical level for that band) through a drive
+    circuit at every drive setting, and notes how much quieter or louder it comes out. */
+template <class Circuit>
+void measure (Circuit& c, double sr, double loHz, double hiHz, float rmsDb, DriveCal& cal)
+{
+    c.prepare (sr);
+    const int n = (int) (sr * 0.3);
+    std::vector<float> x ((size_t) n * 2, 0.f);
+    for (int note = 0; note < 2; ++note)
+    {
+        const double f0 = note == 0 ? 55.0 : 41.2;
+        for (int k = 1; k * f0 < hiHz; ++k)
+        {
+            if (k * f0 < loHz) continue;
+            const double w = juce::MathConstants<double>::twoPi * k * f0 / sr, amp = 1.0 / k;
+            for (int i = 0; i < n; ++i) x[(size_t) (note * n + i)] += (float) (amp * std::sin (w * i + 1.7 * k));
+        }
+        for (int i = 0; i < n; ++i) x[(size_t) (note * n + i)] *= std::exp (-(float) i / (float) (0.18 * sr));
+    }
+    double e = 0; for (float v : x) e += (double) v * v;
+    const float norm = dbg (rmsDb) / (float) std::sqrt (e / (double) x.size());
+    for (auto& v : x) v *= norm;
+    const double inMs = (double) dbg (rmsDb) * dbg (rmsDb);
+    for (int j = 0; j < DriveCal::kPoints; ++j)
+    {
+        const float gDb = DriveCal::kStepDb * (float) j, g1 = dbg (0.6f * gDb), g2 = dbg (0.4f * gDb);
+        c.reset();
+        double acc = 0;
+        for (float v : x) { const float y = c.process (v, g1, g2); acc += (double) y * y; }
+        cal.db[(size_t) j] = (float) (10.0 * std::log10 (inMs / std::max (acc / (double) x.size(), 1.0e-20)));
+    }
+}
+}
+
+void Engine::calibrate()
+{
+    // at the base rate (8x cheaper; the level it measures is the same): about 30 ms, once per prepare
+    dsp::TubeDrive t; dsp::GrindDrive g;
+    measure (t, sr, 200.0, 800.0, -30.f, calM);
+    measure (g, sr, 800.0, 3200.0, -37.f, calH);
 }
 
 // ------------------------------------------------------------------------- engine
@@ -55,14 +121,14 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
 {
     sr = sampleRate;
     maxBlock = juce::jmax (32, maxBlockSize);
-    for (auto* v : { &lowB, &midB, &highB, &dry }) v->assign ((size_t) maxBlock, 0.f);
+    for (auto* v : { &lowB, &midB, &highB, &dry, &lowGain }) v->assign ((size_t) maxBlock, 0.f);
 
     inG.reset (sr, 20.f, 1.f);  outG.reset (sr, 20.f, 1.f);
     gL.reset (sr, 20.f, 1.f);   gM.reset (sr, 20.f, 1.f);  gH.reset (sr, 20.f, 1.f);
-    wM.reset (sr * 4, 15.f, 1.f); wH.reset (sr * 4, 15.f, 1.f);
+    wM.reset (sr * 8, 15.f, 1.f); wH.reset (sr * 8, 15.f, 1.f);
     eqW.reset (sr, 15.f, 1.f);  cabW.reset (sr, 15.f, 1.f);
     xA.reset (sr, 30.f, 200.f, kSub, true);   xB.reset (sr, 30.f, 800.f, kSub, true);
-    drvM.reset (sr, 25.f, 18.f, kSub, false); drvH.reset (sr, 25.f, 21.f, kSub, false);
+    drvM.reset (sr, 25.f, 20.f, kSub, false); drvH.reset (sr, 25.f, 23.f, kSub, false);
     eHP.reset (sr, 30.f, 40.f, kSub, true);   eLP.reset (sr, 30.f, 8100.f, kSub, true);
     for (auto* g : { &g250, &g500, &g1k, &g1k5 }) g->reset (sr, 30.f, 0.f, kSub, false);
 
@@ -70,18 +136,16 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
     comp.prepare (sr);
 
     using OS = juce::dsp::Oversampling<float>;
-    osM = std::make_unique<OS> (1, 2, OS::filterHalfBandFIREquiripple, true, true);
-    osH = std::make_unique<OS> (1, 2, OS::filterHalfBandFIREquiripple, true, true);
+    osM = std::make_unique<OS> (1, 3, OS::filterHalfBandFIREquiripple, true, true);   // 8x
+    osH = std::make_unique<OS> (1, 3, OS::filterHalfBandFIREquiripple, true, true);
     osM->initProcessing ((size_t) maxBlock);
     osH->initProcessing ((size_t) maxBlock);
     lat = (int) std::lround (osM->getLatencyInSamples());
     lowDelay.prepare (lat + 8);
 
-    const double osr = sr * 4.0;
-    dcM.prepare (osr); dcH.prepare (osr);
-    postM.set (Biquad::LP, osr, 5500.f, 0.707f);
-    postH.set (Biquad::LP, osr, 7500.f, 0.707f);
-    tanhBias = fastTanh (kBias);
+    const double osr = sr * 8.0;
+    tube.prepare (osr); grind.prepare (osr);
+    calibrate();
 
     conv.reset();
     conv.prepare ({ sr, (juce::uint32) maxBlock, 1 });
@@ -95,9 +159,9 @@ void Engine::reset()
 {
     gate.reset(); comp.reset();
     for (auto* b : { &aLP1, &aLP2, &aHP1, &aHP2, &bLP1, &bLP2, &bHP1, &bHP2, &cLP1, &cLP2, &cHP1, &cHP2,
-                     &hp1, &hp2, &pk250, &pk500, &pk1k, &pk1k5, &lp1, &lp2, &postM, &postH })
+                     &hp1, &hp2, &pk250, &pk500, &pk1k, &pk1k5, &lp1, &lp2 })
         b->reset();
-    dcM.reset(); dcH.reset();
+    tube.reset(); grind.reset();
     if (osM) osM->reset();
     if (osH) osH->reset();
     lowDelay.clear();
@@ -179,15 +243,20 @@ void Engine::chunk (float* x, int n, Settings s)
         }
     }
 
-    // ---- low: compressor, kept in time with the oversampled bands
-    comp.process (lowB.data(), n, s.lCmp * 0.01f, s.lowOn);
+    // ---- low: the compressor looks at the band now and squeezes it `lat` samples later
+    //      (the delay that keeps it in time with the oversampled bands doubles as look-ahead)
+    comp.computeGain (lowB.data(), lowGain.data(), n, s.lCmp * 0.01f, s.lowOn);
     grDb.store (comp.gainReductionDb(), std::memory_order_relaxed);
-    if (lat > 0)
-        for (int i = 0; i < n; ++i) { lowDelay.push (lowB[(size_t) i]); lowB[(size_t) i] = lowDelay.at (lat); }
+    for (int i = 0; i < n; ++i)
+    {
+        float v = lowB[(size_t) i];
+        if (lat > 0) { lowDelay.push (v); v = lowDelay.at (lat); }
+        lowB[(size_t) i] = v * lowGain[(size_t) i];
+    }
 
-    // ---- mid and high: drive at 4x
-    auto drive = [n] (juce::dsp::Oversampling<float>& os, float* band, Glide& drv, float targetDb, Smoother& wet,
-                      bool on, DcBlocker& dc, Biquad& post, bool mid, float tb, float postScale)
+    // ---- mid and high: the drives at 8x, then level-matched to the clean band
+    auto drive = [n] (juce::dsp::Oversampling<float>& os, float* band, Glide& drv, float targetDb, float maxDb,
+                      const DriveCal& cal, Smoother& wet, bool on, auto& circuit)
     {
         drv.set (targetDb);
         wet.set (on ? 1.f : 0.f);
@@ -196,23 +265,26 @@ void Engine::chunk (float* x, int n, Settings s)
         auto up = os.processSamplesUp (blk);
         float* u = up.getChannelPointer (0);
         const int N = (int) up.getNumSamples();
-        for (int st = 0; st < N; st += kSub * 4)
+        for (int st = 0; st < N; st += kSub * 8)
         {
             drv.step();
-            const float gDb = drv.value(), gin = dbg (gDb), gout = dbg (-postScale * gDb);
-            const int e = std::min (N, st + kSub * 4);
+            const float gDb = drv.value(), g1 = dbg (0.6f * gDb), g2 = dbg (0.4f * gDb);
+            const float lift = 2.f * (gDb / maxDb) * (gDb / maxDb);                  // a little louder at full drive, like a real one
+            const float gc = dbg (cal.makeupDb (gDb) + lift);
+            const int e = std::min (N, st + kSub * 8);
             for (int j = st; j < e; ++j)
             {
                 const float d = u[j];
-                float y = mid ? fastTanh (d * gin + kBias) - tb : shapeHigh (d * gin);
-                y = post.process (dc.process (y)) * gout;
+                const float y = circuit.process (d, g1, g2) * gc;       // back to (about) the clean band's loudness
                 u[j] = d + wet.next() * (y - d);
             }
         }
         os.processSamplesDown (blk);
     };
-    drive (*osM, midB.data(),  drvM, clampf (s.mDrv, 0.f, 100.f) * 0.40f, wM, s.midOn,  dcM, postM, true,  tanhBias, 0.85f);
-    drive (*osH, highB.data(), drvH, clampf (s.hDrv, 0.f, 100.f) * 0.46f, wH, s.highOn, dcH, postH, false, 0.f,      0.85f);
+    // knob -> gain: a little faster at the start, so the grit comes in across the whole turn, not just the top
+    auto law = [] (float knob) { return std::pow (clampf (knob, 0.f, 100.f) * 0.01f, 0.7f); };
+    drive (*osM, midB.data(),  drvM, law (s.mDrv) * kMidMaxDb,  kMidMaxDb,  calM, wM, s.midOn,  tube);
+    drive (*osH, highB.data(), drvH, law (s.hDrv) * kHighMaxDb, kHighMaxDb, calH, wH, s.highOn, grind);
 
     // ---- sum at the band levels (-12 dB = unity; a switched-off band plays at unity)
     gL.set (s.lowOn  ? dbg (clampf (s.lLvl, -36.f, 6.f) + 12.f) : 1.f);

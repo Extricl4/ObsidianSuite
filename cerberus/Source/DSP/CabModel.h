@@ -6,13 +6,17 @@
 //   - Built-in cabs are drawn, not recorded: each one is a tone curve (low
 //     roll-off, cone resonance, mid notch, presence peak, top roll-off) shaped
 //     further by the chosen mic, where the mic sits on the speaker and its
-//     distance. The curve is turned into a minimum-phase impulse response.
+//     distance. On top come the details of a real box: the port (or sealed
+//     low end), the box's standing waves, the cone breaking up into narrow
+//     peaks and dips (seeded per cab, moving with the mic), the neighbouring
+//     speakers and a floor/baffle reflection that grows with distance. The
+//     curve is turned into a minimum-phase impulse response.
 //   - A user IR plays as it is; mic, position and distance then add a gentle
 //     correction curve (relative to the default mic setting), so those controls
 //     still do something sensible.
 //  The two slots are mixed by BLEND, then the result is level-matched over the
 //  bass range (60 Hz .. 1 kHz), so changing cabs doesn't jump in loudness.
-//  The same curves draw the page's cab tone (ui/Main.dc.html: cabDb).
+//  The page draws the smooth tone curve (toneDb; ui/Main.dc.html: cabDb).
 // =============================================================================
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <vector>
@@ -34,6 +38,8 @@ constexpr int kNumCabs = 6, kNumMics = 6;
 
 /** The tone curve (dB) of built-in cab `cab` heard through the mic described by spec, at frequency f. */
 float builtinDb (int cab, const Spec& s, float f);
+/** The smooth tone curve alone (what the page draws), without the box's fine detail. */
+float toneDb (int cab, const Spec& s, float f);
 /** The correction a user IR gets from the mic settings (0 dB at the default mic setting). */
 float userCorrectionDb (const Spec& s, float f);
 

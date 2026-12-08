@@ -4,8 +4,10 @@
 //
 //  in -> INPUT -> GATE -> split into three bands (Linkwitz-Riley 24 dB/oct)
 //        LOW  (below LOW PASS):  bus compressor, LOW LEVEL      (stays clean and solid)
-//        MID  (between):         tube-style drive (4x oversampled), MID LEVEL
-//        HIGH (above HIGH PASS): hard clipper for grind and clank (4x), HIGH LEVEL
+//        MID  (between):         two-stage tube preamp with sag (8x oversampled, anti-aliased), MID LEVEL
+//        HIGH (above HIGH PASS): grind circuit with anti-fizz (8x, anti-aliased), HIGH LEVEL
+//  (DSP/Drive.h). A drive adds grit, not loudness: each driven band is level-matched
+//  to what it was before the drive (slowly, so the playing dynamics stay).
 //     -> sum -> EQUALIZER (high pass, 250/500/1000/1500 Hz, low pass) -> CAB (IR) -> OUTPUT
 //
 //  A band's switch bypasses that band's processing (the band then plays clean,
@@ -18,6 +20,7 @@
 #include "Core.h"
 #include "Gate.h"
 #include "Analyzer.h"
+#include "Drive.h"
 #include <juce_dsp/juce_dsp.h>
 #include <atomic>
 #include <memory>
@@ -55,16 +58,33 @@ struct Glide
     float cur = 0.f, tgt = 0.f, k = 0.1f; bool isLog = false, dirty = true;
 };
 
-/** Low-band compressor: RMS detector (20 ms), soft knee, fast-ish attack, musical release. */
+/** Low-band compressor, opto-style: a peak + RMS detector, a 1 ms attack with look-ahead (the low band
+    is delayed anyway to line up with the oversampled bands, so the compressor sees each note ~1.4 ms
+    before it plays and catches the pick attack), and a release that gets slower the longer it has been
+    compressing (quick on single hits, smooth and pump-free on sustained playing). The engine then
+    adds a fixed make-up gain, so a typical bass keeps its loudness and COMPRESSION changes the dynamics. */
+/** How much a drive circuit changes a band's level at each drive setting (measured in prepare()),
+    so the engine can bring it back: DRIVE adds grit, not volume. */
+struct DriveCal
+{
+    static constexpr int kPoints = 25;
+    static constexpr float kStepDb = 2.f;
+    std::array<float, kPoints> db {};       // make-up (dB) at 0, 2, 4 ... 48 dB of drive gain
+    float makeupDb (float gDb) const;
+};
+
 class BassComp
 {
 public:
     void prepare (double s);
-    void reset()               { ms = 0.f; grS = 0.f; }
-    void process (float* x, int n, float amount01, bool on);
+    void reset()               { ms = 0.f; pk = 0.f; grS = 0.f; sustain = 0.f; }
+    /** Reads x (not delayed) and writes the gain to apply to the delayed band. */
+    void computeGain (const float* x, float* gain, int n, float amount01, bool on);
     float gainReductionDb() const { return lastGr; }
 private:
-    float det = 0, att = 0, rel = 0, ms = 0, grS = 0, lastGr = 0;
+    static float curve (float levelDb, float thr, float ratio, float knee);
+    float rmsK = 0, pkA = 0, pkR = 0, att = 0, relFast = 0, relSlow = 0, susK = 0;
+    float ms = 0, pk = 0, grS = 0, sustain = 0, lastGr = 0;
     dsp::Smoother fade;
 };
 
@@ -103,12 +123,14 @@ private:
     dsp::Biquad aLP1, aLP2, aHP1, aHP2, bLP1, bLP2, bHP1, bHP2, cLP1, cLP2, cHP1, cHP2;
     dsp::Biquad hp1, hp2, pk250, pk500, pk1k, pk1k5, lp1, lp2;
     std::unique_ptr<juce::dsp::Oversampling<float>> osM, osH;
-    dsp::DcBlocker dcM, dcH;
-    dsp::Biquad postM, postH;
+    dsp::TubeDrive tube;
+    dsp::GrindDrive grind;
+    DriveCal calM, calH;
+    static constexpr float kMidMaxDb = 40.f, kHighMaxDb = 46.f;
+    void calibrate();
     dsp::DelayLine lowDelay;
     juce::dsp::Convolution conv;
-    std::vector<float> lowB, midB, highB, dry;
-    float tanhBias = 0.f;
+    std::vector<float> lowB, midB, highB, dry, lowGain;
 
     std::atomic<float> inPeak { 0.f }, outPeak { 0.f }, grDb { 0.f };
     std::atomic<bool> impulseLoaded { false };
