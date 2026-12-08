@@ -1,0 +1,64 @@
+# Builds OBSIDIAN (the Omega Granophyre amp, 9 NAM captures built in) for Windows on every push to the
+# "obsidian-amp" branch: the VST3 and the standalone app, after the offline engine test passes.
+# Download them from the run's "Artifacts" box (Actions tab). Nothing is published as a release, and
+# Obsidian Amp Suite's own builds (plugin.yml, on main) are not touched.
+name: OBSIDIAN amp (Windows)
+
+on:
+  push:
+    branches: [ obsidian-amp ]
+    paths: [ 'obsidian-amp/**', '.github/workflows/obsidian-amp.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: WebView2 SDK (for the window)
+        run: nuget install Microsoft.Web.WebView2 -Version 1.0.1901.177 -OutputDirectory "$env:RUNNER_TEMP\nuget" -NonInteractive
+
+      - name: Cache JUCE, NAM and the ASIO SDK
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: obsidian-amp-deps-${{ runner.os }}-${{ hashFiles('obsidian-amp/CMakeLists.txt') }}
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          cmake -S obsidian-amp -B build -A x64 -DJUCE_WEBVIEW2_PACKAGE_LOCATION="$env:RUNNER_TEMP\nuget" *>&1 | Tee-Object -FilePath configure.log
+          if ($LASTEXITCODE -ne 0) { ./plugin/tools/ci-report.ps1 configure.log; exit 1 }
+
+      - name: Build VST3 + app + test
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --parallel --target ObsidianAmp_VST3 ObsidianAmp_Standalone ObsidianTest -- /v:minimal /clp:ErrorsOnly *>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { ./plugin/tools/ci-report.ps1 build.log; exit 1 }
+
+      - name: Engine test (every switch, every capture, every knob)
+        shell: pwsh
+        run: |
+          & "build\ObsidianTest_artefacts\Release\ObsidianTest.exe" test-out *>&1 | Tee-Object -FilePath test.log
+          if ($LASTEXITCODE -ne 0) { ./plugin/tools/ci-report.ps1 test.log; exit 1 }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $v = (Get-Content obsidian-amp\VERSION).Trim()
+          New-Item -ItemType Directory -Force dist\OBSIDIAN\sounds | Out-Null
+          Copy-Item -Recurse "build\ObsidianAmp_artefacts\Release\VST3\OBSIDIAN.vst3" "dist\OBSIDIAN\"
+          Copy-Item "build\ObsidianAmp_artefacts\Release\Standalone\OBSIDIAN.exe" "dist\OBSIDIAN\"
+          Copy-Item obsidian-amp\README.md, test.log "dist\OBSIDIAN\"
+          Copy-Item test-out\*.wav, test-out\*.txt "dist\OBSIDIAN\sounds\"
+          echo "OBS_VERSION=$v" >> $env:GITHUB_ENV
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OBSIDIAN-${{ env.OBS_VERSION }}-Windows
+          path: dist/OBSIDIAN
