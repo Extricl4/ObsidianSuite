@@ -133,9 +133,10 @@ Stats statsOf (const std::vector<float>& y, const Bass& b, double sr)
     Stats s;
     for (float v : y) if (! std::isfinite (v)) { s.finite = false; break; }
     s.peak = peakOf (y.data(), (int) y.size());
-    s.notesDb = rmsDb (y.data(), b.notesEnd);
-    const int tail0 = b.silenceFrom + (int) (sr * 1.0);
-    s.tailDb = rmsDb (y.data() + tail0, (int) y.size() - tail0);
+    jassert ((int) y.size() >= b.notesEnd);                     // (a render of the whole bass)
+    s.notesDb = rmsDb (y.data(), std::min (b.notesEnd, (int) y.size()));
+    const int tail0 = std::min ((int) y.size(), b.silenceFrom + (int) (sr * 1.0));
+    s.tailDb = rmsDb (y.data() + tail0, std::max (0, (int) y.size() - tail0));
     return s;
 }
 
@@ -485,9 +486,10 @@ int main (int argc, char** argv)
                 setParam (p, "irA", (float) a); setParam (p, "mic", (float) m);
                 setParam (p, "posX", (a % 3) * 0.45f - 0.4f); setParam (p, "posY", (m % 4) * 0.2f - 0.3f);
                 setParam (p, "irBl", (float) (a * 20 % 100));
-                y = render (p, part, block); st = statsOf (y, bass, sr);
+                y = render (p, part, block);
+                bool fin = true; for (float v : y) fin = fin && std::isfinite (v);
                 const double l = rmsDb (y.data(), (int) part.size());
-                if (! st.finite || st.peak > 3.f) ++bad;
+                if (! fin || peakOf (y.data(), (int) y.size()) > 3.f) ++bad;
                 lo = std::min (lo, l); hi = std::max (hi, l);
             }
         check (bad == 0, "18 cab / mic / position / blend combinations: finite");
@@ -512,7 +514,7 @@ int main (int argc, char** argv)
         check (info["n"].toString() == "Test IR" && info["m"].toString().contains ("44.1 kHz"), "user IR info: " + info["m"].toString());
         y = render (p, bass.x, block); st = statsOf (y, bass, sr);
         check (st.finite && st.notesDb > inDb - 15 && st.peak < 3.f, "user IR plays: " + db1 (st.notesDb));
-        check (! p.loadUserIR (1, juce::MemoryBlock ("not a wav at all, just some text here....", 44), "x").isEmpty(), "a broken file is refused");
+        check (! p.loadUserIR (1, juce::MemoryBlock (juce::String ("not a wav at all, just some text here, long enough to be read").toRawUTF8(), 60), "x").isEmpty(), "a broken file is refused");
 
         setParam (p, "mDrv", 83.f); setParam (p, "on_eq", 0.f); setParam (p, "lX", 123.f); setParam (p, "irB", 4.f);
         p.setUiState ("{\"cur\":{\"k\":\"f\",\"i\":3}}");
