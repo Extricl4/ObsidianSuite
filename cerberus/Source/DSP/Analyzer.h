@@ -2,7 +2,8 @@
 // =============================================================================
 //  CERBERUS · the spectrum the page draws behind the bands.
 //  The audio thread drops the output into a ring (no locks, no allocation);
-//  the window reads the newest 8192 samples ~30 times a second, and turns them
+//  the window reads the newest ~170 ms (8192 samples at 48 kHz, 32768 at 192 kHz:
+//  the same low-end detail at every rate) ~30 times a second, and turns them
 //  into 180 levels on the page's own frequency grid (14 Hz .. 9.5 kHz, log
 //  spaced, ui/Main.dc.html: FMIN, FMAX, NP), in dB re full scale (a full-scale
 //  sine reads 0 dB). Peaks rise at once and fall 45 dB a second.
@@ -17,7 +18,7 @@ namespace cerb
 class SpectrumTap
 {
 public:
-    static constexpr int kRing = 1 << 15;
+    static constexpr int kRing = 1 << 16;
     void push (const float* x, int n)
     {
         int w = write.load (std::memory_order_relaxed);
@@ -38,30 +39,21 @@ private:
 class SpectrumView
 {
 public:
-    static constexpr int kPoints = 180, kOrder = 13, kSize = 1 << kOrder;
+    static constexpr int kPoints = 180;
     static constexpr float kFMin = 14.f, kFMax = 9500.f;
 
-    SpectrumView() : fft (kOrder)
-    {
-        window.resize ((size_t) kSize);
-        double sum = 0;
-        for (int i = 0; i < kSize; ++i)
-        {
-            window[(size_t) i] = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / (float) (kSize - 1));
-            sum += window[(size_t) i];
-        }
-        norm = (float) (2.0 / sum);
-        data.assign ((size_t) kSize * 2, 0.f);
-        level.fill (-120.f);
-    }
+    SpectrumView() { level.fill (-120.f); }
 
     /** Reads the tap and updates the 180 levels (dB). */
     const std::array<float, kPoints>& update (const SpectrumTap& tap, double sr)
     {
+        const int order = sr > 150000.0 ? 15 : (sr > 75000.0 ? 14 : 13);
+        if (fft == nullptr || order != fftOrder) setOrder (order);
+        const int kSize = 1 << fftOrder;
         tap.latest (data.data(), kSize);
         for (int i = 0; i < kSize; ++i) data[(size_t) i] *= window[(size_t) i];
         std::fill (data.begin() + kSize, data.end(), 0.f);
-        fft.performFrequencyOnlyForwardTransform (data.data(), true);
+        fft->performFrequencyOnlyForwardTransform (data.data(), true);
         const double df = sr / kSize;
         const double r = std::pow ((double) kFMax / kFMin, 1.0 / (kPoints - 1)), half = std::sqrt (r);
         for (int p = 0; p < kPoints; ++p)
@@ -83,7 +75,21 @@ public:
         return level;
     }
 private:
-    juce::dsp::FFT fft;
+    void setOrder (int order)
+    {
+        fftOrder = order; fft = std::make_unique<juce::dsp::FFT> (order);
+        const int n = 1 << order;
+        window.resize ((size_t) n);
+        double sum = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            window[(size_t) i] = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / (float) (n - 1));
+            sum += window[(size_t) i];
+        }
+        norm = (float) (2.0 / sum);
+        data.assign ((size_t) n * 2, 0.f);
+    }
+    std::unique_ptr<juce::dsp::FFT> fft; int fftOrder = 0;
     std::vector<float> window, data;
     std::array<float, kPoints> level {};
     float norm = 1.f;

@@ -18,6 +18,7 @@ void BassComp::prepare (double s)
     att = std::exp (-1.f / (0.001f * sr));
     relFast = std::exp (-1.f / (0.070f * sr)); relSlow = std::exp (-1.f / (0.550f * sr));
     susK = 1.f - std::exp (-1.f / (0.800f * sr));
+    aK = 1.f - std::exp (-1.f / (0.040f * sr));                          // the knob glides over ~40 ms (no jumps)
     fade.reset (s, 20.f, 1.f);
     reset();
 }
@@ -34,11 +35,14 @@ void BassComp::computeGain (const float* x, float* gain, int n, float a, bool on
 {
     fade.set (on ? 1.f : 0.f);
     a = clampf (a, 0.f, 1.f);
-    const float thr = -10.f - 32.f * a, ratio = 1.f + 9.f * a, knee = 6.f;
-    const float makeup = -0.9f * curve (-27.f, thr, ratio, knee);         // a typical bass low band reads about -27 dB here
+    constexpr float knee = 6.f;
     float most = 0.f;
     for (int i = 0; i < n; ++i)
     {
+        // threshold, ratio and make-up all follow the (smoothed) knob together, so turning it never jumps
+        aS += aK * (a - aS);
+        const float thr = -10.f - 32.f * aS, ratio = 1.f + 9.f * aS;
+        const float makeup = -0.9f * curve (-27.f, thr, ratio, knee);     // a typical bass low band reads about -27 dB here
         const float v = x[i];
         ms += rmsK * (v * v - ms);
         const float av = std::abs (v);
@@ -107,10 +111,17 @@ void measure (Circuit& c, double sr, double loHz, double hiHz, float rmsDb, Driv
 
 void Engine::calibrate()
 {
-    // at the base rate (8x cheaper; the level it measures is the same): about 30 ms, once per prepare
-    dsp::TubeDrive t; dsp::GrindDrive g;
-    measure (t, sr, 200.0, 800.0, -30.f, calM);
-    measure (g, sr, 800.0, 3200.0, -37.f, calH);
+    // measured once per run, at 48 kHz without oversampling (the level it finds is the same at any rate;
+    // ~30 ms). Static: every instance and every prepare() after the first reuses it.
+    static const std::pair<DriveCal, DriveCal> cal = []
+    {
+        std::pair<DriveCal, DriveCal> c;
+        dsp::TubeDrive t; dsp::GrindDrive g;
+        measure (t, 48000.0, 200.0, 800.0, -30.f, c.first);
+        measure (g, 48000.0, 800.0, 3200.0, -37.f, c.second);
+        return c;
+    }();
+    calM = cal.first; calH = cal.second;
 }
 
 // ------------------------------------------------------------------------- engine
@@ -121,11 +132,14 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
 {
     sr = sampleRate;
     maxBlock = juce::jmax (32, maxBlockSize);
-    for (auto* v : { &lowB, &midB, &highB, &dry, &lowGain }) v->assign ((size_t) maxBlock, 0.f);
+    for (auto* v : { &lowB, &midB, &highB, &dry, &lowGain, &gateGain }) v->assign ((size_t) maxBlock, 0.f);
+    // oversample the drives to ~384 kHz whatever the rate: 8x at 44.1/48, 4x at 88.2/96, 2x at 176.4/192
+    osOrder = sr > 150000.0 ? 1 : (sr > 75000.0 ? 2 : 3);
+    osFactor = 1 << osOrder;
 
     inG.reset (sr, 20.f, 1.f);  outG.reset (sr, 20.f, 1.f);
     gL.reset (sr, 20.f, 1.f);   gM.reset (sr, 20.f, 1.f);  gH.reset (sr, 20.f, 1.f);
-    wM.reset (sr * 8, 15.f, 1.f); wH.reset (sr * 8, 15.f, 1.f);
+    wM.reset (sr * osFactor, 15.f, 1.f); wH.reset (sr * osFactor, 15.f, 1.f);
     eqW.reset (sr, 15.f, 1.f);  cabW.reset (sr, 15.f, 1.f);
     xA.reset (sr, 30.f, 200.f, kSub, true);   xB.reset (sr, 30.f, 800.f, kSub, true);
     drvM.reset (sr, 25.f, 20.f, kSub, false); drvH.reset (sr, 25.f, 23.f, kSub, false);
@@ -136,15 +150,16 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
     comp.prepare (sr);
 
     using OS = juce::dsp::Oversampling<float>;
-    osM = std::make_unique<OS> (1, 3, OS::filterHalfBandFIREquiripple, true, true);   // 8x
-    osH = std::make_unique<OS> (1, 3, OS::filterHalfBandFIREquiripple, true, true);
+    osM = std::make_unique<OS> (1, (size_t) osOrder, OS::filterHalfBandFIREquiripple, true, true);
+    osH = std::make_unique<OS> (1, (size_t) osOrder, OS::filterHalfBandFIREquiripple, true, true);
     osM->initProcessing ((size_t) maxBlock);
     osH->initProcessing ((size_t) maxBlock);
     lat = (int) std::lround (osM->getLatencyInSamples());
     lowDelay.prepare (lat + 8);
 
-    const double osr = sr * 8.0;
+    const double osr = sr * osFactor;
     tube.prepare (osr); grind.prepare (osr);
+    dcM.prepare (sr); dcH.prepare (sr);
     calibrate();
 
     conv.reset();
@@ -161,11 +176,38 @@ void Engine::reset()
     for (auto* b : { &aLP1, &aLP2, &aHP1, &aHP2, &bLP1, &bLP2, &bHP1, &bHP2, &cLP1, &cLP2, &cHP1, &cHP2,
                      &hp1, &hp2, &pk250, &pk500, &pk1k, &pk1k5, &lp1, &lp2 })
         b->reset();
-    tube.reset(); grind.reset();
+    tube.reset(); grind.reset(); dcM.reset(); dcH.reset();
     if (osM) osM->reset();
     if (osH) osH->reset();
     lowDelay.clear();
     conv.reset();
+    primed = false;
+}
+
+float Engine::law (float knob) const
+{
+    // knob -> drive gain: a little faster at the start, so the grit comes in across the whole turn
+    return std::pow (clampf (knob, 0.f, 100.f) * 0.01f, 0.7f);
+}
+
+void Engine::prime (const Settings& s)
+{
+    inG.snap (dbg (clampf (s.in, -24.f, 24.f)));
+    outG.snap (dbg (clampf (s.out, -24.f, 24.f)));
+    gL.snap (s.lowOn  ? dbg (clampf (s.lLvl, -36.f, 6.f) + 12.f) : 1.f);
+    gM.snap (s.midOn  ? dbg (clampf (s.mLvl, -36.f, 6.f) + 12.f) : 1.f);
+    gH.snap (s.highOn ? dbg (clampf (s.hLvl, -36.f, 6.f) + 12.f) : 1.f);
+    wM.snap (s.midOn ? 1.f : 0.f); wH.snap (s.highOn ? 1.f : 0.f);
+    eqW.snap (s.eqOn ? 1.f : 0.f);
+    cabW.snap (s.cabOn && impulseLoaded.load (std::memory_order_relaxed) ? 1.f : 0.f);
+    xA.set (s.lX); xA.snap(); xB.set (s.hX); xB.snap();
+    drvM.set (law (s.mDrv) * kMidMaxDb); drvM.snap(); drvH.set (law (s.hDrv) * kHighMaxDb); drvH.snap();
+    eHP.set (s.eHP); eHP.snap(); eLP.set (s.eLP); eLP.snap();
+    g250.set (clampf (s.e250, -12.f, 12.f)); g250.snap(); g500.set (clampf (s.e500, -12.f, 12.f)); g500.snap();
+    g1k.set (clampf (s.e1k, -12.f, 12.f));   g1k.snap();  g1k5.set (clampf (s.e1k5, -12.f, 12.f)); g1k5.snap();
+    comp.snapTo (s.lCmp * 0.01f, s.lowOn);
+    setCrossovers(); setEq();
+    primed = true;
 }
 
 void Engine::setImpulse (juce::AudioBuffer<float>&& ir, double irSr)
@@ -177,8 +219,8 @@ void Engine::setImpulse (juce::AudioBuffer<float>&& ir, double irSr)
 
 void Engine::setCrossovers()
 {
-    const float a = xA.value(), b = xB.value();
-    constexpr float q = 0.70710678f;            // two Butterworth halves = Linkwitz-Riley 24 dB/oct
+    const double a = xA.value(), b = xB.value();
+    constexpr double q = 0.70710678118654752;   // two Butterworth halves = Linkwitz-Riley 24 dB/oct
     aLP1.set (Biquad::LP, sr, a, q); aLP2.set (Biquad::LP, sr, a, q);
     aHP1.set (Biquad::HP, sr, a, q); aHP2.set (Biquad::HP, sr, a, q);
     bLP1.set (Biquad::LP, sr, b, q); bLP2.set (Biquad::LP, sr, b, q);
@@ -189,13 +231,13 @@ void Engine::setCrossovers()
 
 void Engine::setEq()
 {
-    constexpr float q = 0.70710678f;
+    constexpr double q = 0.70710678118654752;
     hp1.set (Biquad::HP, sr, eHP.value(), q); hp2.set (Biquad::HP, sr, eHP.value(), q);
     lp1.set (Biquad::LP, sr, eLP.value(), q); lp2.set (Biquad::LP, sr, eLP.value(), q);
-    pk250.set (Biquad::Peak, sr, 250.f, 1.0f, g250.value());
-    pk500.set (Biquad::Peak, sr, 500.f, 1.0f, g500.value());
-    pk1k.set  (Biquad::Peak, sr, 1000.f, 1.0f, g1k.value());
-    pk1k5.set (Biquad::Peak, sr, 1500.f, 1.2f, g1k5.value());
+    pk250.set (Biquad::Peak, sr, 250.0, 1.0, g250.value());
+    pk500.set (Biquad::Peak, sr, 500.0, 1.0, g500.value());
+    pk1k.set  (Biquad::Peak, sr, 1000.0, 1.0, g1k.value());
+    pk1k5.set (Biquad::Peak, sr, 1500.0, 1.2, g1k5.value());
 }
 
 void Engine::process (float* x, int n, const Settings& s)
@@ -216,14 +258,22 @@ void Engine::process (float* x, int n, const Settings& s)
 
 void Engine::chunk (float* x, int n, Settings s)
 {
-    // ---- input
+    if (! primed) prime (s);
+
+    // ---- input (a broken sample from the host is dropped here, before it can reach any filter)
     inG.set (dbg (clampf (s.in, -24.f, 24.f)));
     float pk = 0.f;
-    for (int i = 0; i < n; ++i) { x[i] *= inG.next(); pk = std::max (pk, std::abs (x[i])); }
+    for (int i = 0; i < n; ++i)
+    {
+        float v = x[i];
+        if (! (std::abs (v) < 1.0e4f)) v = 0.f;                  // NaN, Inf or absurd
+        v *= inG.next();
+        x[i] = v; pk = std::max (pk, std::abs (v));
+    }
     if (pk > inPeak.load (std::memory_order_relaxed)) inPeak.store (pk, std::memory_order_relaxed);
 
-    // ---- gate
-    gate.process (x, n, clampf (s.gate, -96.f, -20.f), s.gateOn);
+    // ---- gate: listens now, acts on the band sum below (which is `lat` samples later)
+    gate.computeGain (x, gateGain.data(), n, clampf (s.gate, -96.f, -20.f), s.gateOn);
 
     // ---- three bands
     xA.set (s.lX); xB.set (s.hX);
@@ -254,7 +304,7 @@ void Engine::chunk (float* x, int n, Settings s)
         lowB[(size_t) i] = v * lowGain[(size_t) i];
     }
 
-    // ---- mid and high: the drives at 8x, then level-matched to the clean band
+    // ---- mid and high: the drives, oversampled, then brought back to the clean band's level
     auto drive = [n] (juce::dsp::Oversampling<float>& os, float* band, Glide& drv, float targetDb, float maxDb,
                       const DriveCal& cal, Smoother& wet, bool on, auto& circuit)
     {
@@ -264,14 +314,14 @@ void Engine::chunk (float* x, int n, Settings s)
         juce::dsp::AudioBlock<float> blk (chans, 1, (size_t) n);
         auto up = os.processSamplesUp (blk);
         float* u = up.getChannelPointer (0);
-        const int N = (int) up.getNumSamples();
-        for (int st = 0; st < N; st += kSub * 8)
+        const int N = (int) up.getNumSamples(), sub = kSub * (N / std::max (1, n));
+        for (int st = 0; st < N; st += sub)
         {
             drv.step();
             const float gDb = drv.value(), g1 = dbg (0.6f * gDb), g2 = dbg (0.4f * gDb);
             const float lift = 2.f * (gDb / maxDb) * (gDb / maxDb);                  // a little louder at full drive, like a real one
             const float gc = dbg (cal.makeupDb (gDb) + lift);
-            const int e = std::min (N, st + kSub * 8);
+            const int e = std::min (N, st + sub);
             for (int j = st; j < e; ++j)
             {
                 const float d = u[j];
@@ -281,17 +331,16 @@ void Engine::chunk (float* x, int n, Settings s)
         }
         os.processSamplesDown (blk);
     };
-    // knob -> gain: a little faster at the start, so the grit comes in across the whole turn, not just the top
-    auto law = [] (float knob) { return std::pow (clampf (knob, 0.f, 100.f) * 0.01f, 0.7f); };
     drive (*osM, midB.data(),  drvM, law (s.mDrv) * kMidMaxDb,  kMidMaxDb,  calM, wM, s.midOn,  tube);
     drive (*osH, highB.data(), drvH, law (s.hDrv) * kHighMaxDb, kHighMaxDb, calH, wH, s.highOn, grind);
+    for (int i = 0; i < n; ++i) { midB[(size_t) i] = dcM.process (midB[(size_t) i]); highB[(size_t) i] = dcH.process (highB[(size_t) i]); }  // the asymmetric stages' DC
 
     // ---- sum at the band levels (-12 dB = unity; a switched-off band plays at unity)
     gL.set (s.lowOn  ? dbg (clampf (s.lLvl, -36.f, 6.f) + 12.f) : 1.f);
     gM.set (s.midOn  ? dbg (clampf (s.mLvl, -36.f, 6.f) + 12.f) : 1.f);
     gH.set (s.highOn ? dbg (clampf (s.hLvl, -36.f, 6.f) + 12.f) : 1.f);
     for (int i = 0; i < n; ++i)
-        x[i] = lowB[(size_t) i] * gL.next() + midB[(size_t) i] * gM.next() + highB[(size_t) i] * gH.next();
+        x[i] = (lowB[(size_t) i] * gL.next() + midB[(size_t) i] * gM.next() + highB[(size_t) i] * gH.next()) * gateGain[(size_t) i];
 
     // ---- equalizer
     eHP.set (s.eHP); eLP.set (s.eLP);

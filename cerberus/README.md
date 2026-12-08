@@ -11,10 +11,11 @@ The bass is split into three bands that are processed separately and mixed back 
 
 Then an **EQUALIZER** (high pass, 250 / 500 / 1000 / 1500 Hz, low pass) and the **CAB** page:
 two IR slots (six built-in cabs, or load your own .wav), A/B blend, six mics, mic position on the speaker and distance.
-The drives run 8x oversampled with anti-aliased clipping (ADAA), so even full drive stays clean of digital
-fizz. DRIVE adds grit, not volume: each circuit is measured when the plugin starts and its level put back
+The drives run oversampled to ~384 kHz (8x at 44.1/48 kHz, 4x at 88.2/96, 2x at 176.4/192) with anti-aliased
+clipping (ADAA), so even full drive stays clean of digital fizz. DRIVE adds grit, not volume: each circuit is measured when the plugin starts and its level put back
 (a touch louder at the very top, like a real drive), so the band levels set the mix.
-INPUT, a bass-tuned noise GATE and OUTPUT sit at the top, with factory presets
+INPUT, a bass-tuned noise GATE (it hears each note ~1.4 ms early, so it never clips the pick attack,
+and it learns your hum so it shuts cleanly after a note) and OUTPUT sit at the top, with factory presets
 (Djent, Prog, Metal, Rock, Fuzz, Motown, Slow clean, Slap) and your own presets.
 
 ## Download
@@ -37,6 +38,9 @@ It contains:
   Your presets are kept on this PC (they are shared by the app and the VST3).
 - The whole state (settings, your loaded IRs, the preset name) is saved with the DAW project.
 - Latency: 65 samples at 48 kHz (~1.4 ms, from the oversampling), reported to the DAW.
+- Your own IRs are also copied to `%APPDATA%\CERBERUS\IRs`, so a user preset that uses one finds it again
+  (a preset whose IR is gone plays the built-in cab and says so).
+- Every knob can move while you play without clicks; a bounce/export starts on the exact settled sound.
 
 ## How it's built
 - `ui/Main.dc.html` is the design (the canvas artboard "CERBERUS · UI v1"). `python3 tools/make_ui.py` turns it into
@@ -50,7 +54,9 @@ It contains:
 - `Source/Standalone/StandaloneApp.cpp` is the app (no JUCE options bar, input never muted, ASIO first).
 - `Source/Tests/CerberusTest.cpp` is the offline engine test CI runs: `CerberusTest <out folder> [presets.json]`.
   Besides levels and safety it checks the sound: aliasing at full drive, drive adds distortion but not loudness,
-  the compressor evens out the notes without attack spikes, presets within a few dB of each other.
+  the compressor evens out the notes without attack spikes, presets within a few dB of each other, and stress
+  cases: every control moved while a note rings (no clicks), a bounce's first 150 ms, 44.1–192 kHz, NaN/Inf
+  input, DC, the gate over hum, long silences (CPU), IR resampling, the IR library, host reset.
 - Set `CERBERUS_UITEST=<report file>` and start the app to check the page ↔ engine link (it writes a report and quits).
 
 Build locally (Windows): `build_windows.bat`, or `cmake -B build -A x64` then `cmake --build build --config Release`.

@@ -7,6 +7,7 @@
 //  come back. Writes WAVs of the input and every factory preset for listening.
 // =============================================================================
 #include <tuple>
+#include <limits>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "PluginProcessor.h"
@@ -230,6 +231,23 @@ double thdDb (const std::vector<float>& y, double sr, double hz)
     double h = 0;
     for (int k = 2; k <= 15 && k * hz < sr / 2 - 200; ++k) h += around (k * hz);
     return 10.0 * std::log10 (h / std::max (around (hz), 1e-30) + 1e-30);
+}
+/** A plucked note made of harmonics (55 Hz, 20 of them, 1/k), the same at every sample rate. */
+std::vector<float> makeNote (double rate, double seconds, bool pluck)
+{
+    std::vector<float> x ((size_t) (rate * seconds));
+    juce::Random rng (7);
+    std::vector<double> ph (21); for (auto& v : ph) v = rng.nextDouble() * 6.283;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        double v = 0;
+        for (int k = 1; k <= 20; ++k) v += std::sin (juce::MathConstants<double>::twoPi * 55.0 * k * (double) i / rate + ph[(size_t) k]) / k;
+        if (pluck) v *= std::exp (-(double) i / (rate * 1.2));
+        x[i] = (float) v;
+    }
+    const float pk = peakOf (x.data(), (int) x.size());
+    for (auto& v : x) v *= 0.251f / pk;
+    return x;
 }
 } // namespace
 
@@ -496,14 +514,14 @@ int main (int argc, char** argv)
         check (! p.loadUserIR (1, juce::MemoryBlock ("not a wav at all, just some text here....", 44), "x").isEmpty(), "a broken file is refused");
 
         setParam (p, "mDrv", 83.f); setParam (p, "on_eq", 0.f); setParam (p, "lX", 123.f); setParam (p, "irB", 4.f);
-        p.uiState = "{\"cur\":{\"k\":\"f\",\"i\":3}}";
+        p.setUiState ("{\"cur\":{\"k\":\"f\",\"i\":3}}");
         juce::MemoryBlock state; p.getStateInformation (state);
         CerberusProcessor q; q.setPlayConfigDetails (2, 2, sr, block); q.prepareToPlay (sr, block);
         q.setStateInformation (state.getData(), (int) state.getSize());
         auto rv = [&q] (const char* id) { return q.apvts.getRawParameterValue (id)->load(); };
         check (std::abs (rv ("mDrv") - 83.f) < 0.01f && rv ("on_eq") < 0.5f && std::abs (rv ("lX") - 123.f) < 0.5f && (int) rv ("irB") == 4,
                "saved state: settings come back");
-        check (q.userIRInfo (0)["n"].toString() == "Test IR" && q.uiState == p.uiState, "saved state: the user IR and the page's state come back");
+        check (q.userIRInfo (0)["n"].toString() == "Test IR" && q.getUiState() == p.getUiState(), "saved state: the user IR and the page's state come back");
         p.prepareToPlay (sr, block); q.prepareToPlay (sr, block);
         auto y1 = render (p, bass.x, block), y2 = render (q, bass.x, block);
         double diff = 0; for (size_t i = 0; i < y1.size(); ++i) diff = std::max (diff, (double) std::abs (y1[i] - y2[i]));
@@ -541,6 +559,232 @@ int main (int argc, char** argv)
         const double a = rmsDb (y1.data(), bass.notesEnd), b = rmsDb (y2.data(), bass.notesEnd);
         check (std::abs (a - defDb) < 0.5, "mono input: same as stereo (" + db1 (a - defDb) + ")");
         check (std::abs (b - defDb) < 1.0, "bass on input 2 only: full level (" + db1 (b - defDb) + ")");
+    }
+
+    // =====================================================================================================
+    //  STRESS: what players and DAWs actually do
+    // =====================================================================================================
+    line ("---- stress");
+    // a steady note (55 Hz, 20 harmonics, -12 dBFS peak)
+    const auto note = makeNote (sr, 3.2, false);
+    struct Change { int at; juce::String id; float v; };
+    // plays `in` from the first sample (no warm-up), moving parameters at the given samples as the page / a DAW would
+    auto play = [&] (CerberusProcessor& q, const std::vector<float>& in, const std::vector<Change>& ch, int bs)
+    {
+        juce::AudioBuffer<float> buf (2, bs); juce::MidiBuffer midi;
+        std::vector<float> out (in.size(), 0.f);
+        for (size_t pos = 0; pos < in.size(); pos += (size_t) bs)
+        {
+            bool cabMoved = false;
+            for (auto& c : ch)
+                if (c.at >= (int) pos && c.at < (int) pos + bs)
+                {
+                    setParam (q, c.id, c.v);
+                    cabMoved = cabMoved || c.id == "irA" || c.id == "irB" || c.id == "irBl" || c.id == "mic" || c.id == "posX" || c.id == "posY" || c.id == "mDist";
+                }
+            if (cabMoved) q.updateCab (true);      // (the plugin's timer does this)
+            const int n = (int) std::min<size_t> ((size_t) bs, in.size() - pos);
+            buf.setSize (2, n, false, false, true);
+            for (int c = 0; c < 2; ++c) std::copy (in.data() + pos, in.data() + pos + n, buf.getWritePointer (c));
+            q.processBlock (buf, midi);
+            std::copy (buf.getReadPointer (0), buf.getReadPointer (0) + n, out.data() + pos);
+        }
+        return out;
+    };
+    auto d2max = [] (const std::vector<float>& y, double a, double b, double rate)
+    {
+        float m = 0;
+        for (int i = std::max (2, (int) (a * rate)); i < std::min ((int) y.size(), (int) (b * rate)); ++i)
+            m = std::max (m, std::abs (y[(size_t) i] - 2.f * y[(size_t) i - 1] + y[(size_t) i - 2]));
+        return (double) m;
+    };
+
+    // ---- moving any control while a note rings: no clicks or zipper (a click = the sample-to-sample
+    //      curvature jumping above what the sound has before and after the move)
+    {
+        struct Move { const char* id; float a, b; };
+        const Move moves[] = {
+            { "in", 0, 12 }, { "out", 0, 12 }, { "lCmp", 0, 100 }, { "lX", 200, 60 }, { "lX", 200, 500 }, { "lLvl", -12, 6 },
+            { "mDrv", 0, 100 }, { "mLvl", -12, -36 }, { "hDrv", 0, 100 }, { "hX", 800, 300 }, { "hX", 800, 4000 }, { "hLvl", -12, 6 },
+            { "eHP", 40, 160 }, { "e250", 0, 12 }, { "e500", 0, -12 }, { "e1k", 0, 12 }, { "e1k5", 0, 12 }, { "eLP", 8100, 3000 },
+            { "on_low", 1, 0 }, { "on_mid", 1, 0 }, { "on_high", 1, 0 }, { "on_eq", 1, 0 }, { "on_cab", 1, 0 }, { "on_gate", 1, 0 },
+            { "irA", 0, 3 }, { "irBl", 0, 100 }, { "mic", 0, 5 }, { "posX", 0.34f, -0.8f }, { "mDist", 20, 100 } };
+        int clicky = 0; juce::String worst; double worstDb = -99;
+        for (auto& mv : moves)
+        {
+            setDefaults (p); setParam (p, mv.id, mv.a); p.prepareToPlay (sr, block); render (p, std::vector<float> (4800, 0.f), block);
+            const auto y = play (p, note, { { (int) sr, mv.id, mv.b }, { (int) (sr * 2), mv.id, mv.a } }, block);
+            const double before = d2max (y, 0.5, 0.97, sr), trans = d2max (y, 0.99, 1.3, sr), after = d2max (y, 1.35, 1.95, sr);
+            const double trans2 = d2max (y, 1.99, 2.3, sr), after2 = d2max (y, 2.35, 3.15, sr);
+            const double clickDb = 20.0 * std::log10 (std::max (trans / std::max (std::max (before, after), 1e-9), trans2 / std::max (std::max (after, after2), 1e-9)));
+            const juce::String what = juce::String (mv.id) + " " + juce::String (mv.a, 2) + " <-> " + juce::String (mv.b, 2);
+            if (clickDb > worstDb) { worstDb = clickDb; worst = what; }
+            if (clickDb > 4.0) { ++clicky; line ("      click: " + what + "  +" + juce::String (clickDb, 1) + " dB"); }
+        }
+        check (clicky == 0, "moving controls while playing: no clicks (worst: " + worst + ", " + juce::String (worstDb, 1) + " dB)");
+    }
+
+    // ---- a DAW bounce: the saved settings arrive, then prepare, then the very first sample plays.
+    //      Must sound like the same settings a second into playback (no knobs gliding in, no cab fading in).
+    {
+        auto presetTo = [&] (CerberusProcessor& q)
+        {
+            setDefaults (q);
+            for (auto [id, v] : std::initializer_list<std::pair<const char*, float>> {
+                     { "in", 2 }, { "lCmp", 75 }, { "lX", 150 }, { "lLvl", -10 }, { "mDrv", 70 }, { "hDrv", 85 }, { "hX", 1300 },
+                     { "eHP", 35 }, { "e500", -4 }, { "e1k5", 4 }, { "eLP", 9000 }, { "irA", 4 }, { "mic", 1 }, { "out", -1.5f } })
+                setParam (q, id, v);
+        };
+        CerberusProcessor a; a.setPlayConfigDetails (2, 2, sr, block); presetTo (a); a.prepareToPlay (sr, block);
+        const auto y1 = play (a, bass.x, {}, block);
+        CerberusProcessor b; b.setPlayConfigDetails (2, 2, sr, block); b.prepareToPlay (sr, block); presetTo (b);
+        const auto y2 = render (b, bass.x, block);
+        const int n = (int) (sr * 0.15);
+        double e = 0, d = 0;
+        for (int i = 0; i < n; ++i) { e += (double) y2[(size_t) i] * y2[(size_t) i]; d += (double) (y1[(size_t) i] - y2[(size_t) i]) * (y1[(size_t) i] - y2[(size_t) i]); }
+        const double diffDb = 10.0 * std::log10 (d / std::max (e, 1e-20) + 1e-20);
+        check (diffDb < -40.0, "first 150 ms of a bounce = the settled sound (difference " + db1 (diffDb) + ")");
+    }
+
+    // ---- every common sample rate: same level, same sound, fast enough (a test note that is the same at every rate)
+    {
+        double lo = 1e9, hi = -1e9; juce::String row; bool ok = true;
+        for (double rate : { 44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0 })
+        {
+            CerberusProcessor r; r.setPlayConfigDetails (2, 2, rate, 512); r.prepareToPlay (rate, 512);
+            auto nt = makeNote (rate, 2.5, true);
+            nt.resize (nt.size() + (size_t) (rate * 0.5), 0.f);
+            const int nEnd = (int) (rate * 2.5);
+            double c = 0;
+            auto y2 = render (r, nt, 512, &c, rate);
+            bool fin = true; for (float v : y2) fin = fin && std::isfinite (v);
+            const double l = rmsDb (y2.data(), nEnd);
+            ok = ok && fin && c > 2.0;
+            lo = std::min (lo, l); hi = std::max (hi, l);
+            row << juce::String (rate / 1000.0, 1) << "k: " << juce::String (l, 1) << " dB, " << juce::String (c, 1) << "x, lat " << juce::String (r.getLatencySamples()) << "   ";
+            for (auto id : { "on_gate", "on_low", "on_mid", "on_high", "on_eq", "on_cab" }) setParam (r, id, 0.f);
+            auto y3 = render (r, nt, 512, nullptr, rate);
+            const double off = rmsDb (y3.data(), nEnd) - rmsDb (nt.data(), nEnd);
+            if (std::abs (off) > 0.2) { ok = false; row << "(all off " << juce::String (off, 2) << " dB!) "; }
+        }
+        line ("      " + row);
+        check (ok && hi - lo < 0.5, "44.1 .. 192 kHz: same level (spread " + db1 (hi - lo) + "), all off = input, > 2x real time");
+    }
+
+    // ---- a broken sample from the host (NaN / Inf): no lasting damage, no long dropout
+    {
+        setDefaults (p); p.prepareToPlay (sr, block);
+        auto x = note;
+        x[(size_t) sr] = std::numeric_limits<float>::quiet_NaN();
+        x[(size_t) (sr * 1.5)] = std::numeric_limits<float>::infinity();
+        const auto y = play (p, x, {}, block);
+        int zeros = 0; bool finite = true;
+        for (int i = (int) (sr * 0.5); i < (int) (sr * 3.0); ++i) { finite = finite && std::isfinite (y[(size_t) i]); if (y[(size_t) i] == 0.f) ++zeros; }
+        const double after = rmsDb (y.data() + (int) (sr * 2.0), (int) (sr * 1.0)), before = rmsDb (y.data() + (int) (sr * 0.5), (int) (sr * 0.45));
+        check (finite && zeros < 64 && std::abs (after - before) < 1.0,
+               "NaN / Inf in the input: output stays finite, " + juce::String (zeros) + " silent samples, level after " + db1 (after - before));
+    }
+
+    // ---- no DC from the asymmetric drives (EQ and cab off, so nothing hides it)
+    {
+        setDefaults (p);
+        for (auto [id, v] : std::initializer_list<std::pair<const char*, float>> { { "mDrv", 100 }, { "hDrv", 100 }, { "on_eq", 0 }, { "on_cab", 0 }, { "mLvl", 6 }, { "hLvl", 6 } })
+            setParam (p, id, v);
+        const auto y = render (p, note, block);
+        double mean = 0; const int a = (int) (sr * 0.5), b = (int) (sr * 3.0);
+        for (int i = a; i < b; ++i) mean += y[(size_t) i];
+        mean /= (b - a);
+        const double dcDb = 20.0 * std::log10 (std::abs (mean) + 1e-12) - rmsDb (y.data() + a, b - a);
+        check (dcDb < -40.0, "full drive: DC offset " + db1 (dcDb) + " re the signal");
+    }
+
+    // ---- the gate on a slowly dying note over hum: opens on the pick, never chatters, shuts in the hum.
+    //      Measured against the same render with the gate off (same path, so the crossovers' phase cancels out).
+    {
+        std::vector<float> x ((size_t) (sr * 5.0), 0.f);
+        juce::Random rng (3);
+        for (auto& v : x) v = (rng.nextFloat() * 2.f - 1.f) * 0.00087f;         // about -66 dBFS RMS of hiss/hum
+        const int on = (int) (sr * 0.5), len = (int) (sr * 3.0);
+        for (int i = 0; i < len; ++i) x[(size_t) (on + i)] += note[(size_t) i] * std::exp (-(float) i / (float) (0.8 * sr));
+        auto gateRun = [&] (bool gateOn)
+        {
+            setDefaults (p);
+            for (auto id : { "on_low", "on_mid", "on_high", "on_eq", "on_cab" }) setParam (p, id, 0.f);
+            setParam (p, "gate", -60.f); setParam (p, "on_gate", gateOn ? 1.f : 0.f);
+            p.prepareToPlay (sr, block);
+            return play (p, x, {}, block);
+        };
+        const auto y = gateRun (true), ref = gateRun (false);
+        const int w = (int) (sr * 0.005);
+        int reopen = 0; bool wasShut = false; double attack = 0, attackRef = 0;
+        for (int i = on; i + w < (int) x.size(); i += w)
+        {
+            const double g = rmsDb (y.data() + i, w) - rmsDb (ref.data() + i, w);
+            if (g < -10.0) wasShut = true;
+            else if (wasShut && g > -3.0) { ++reopen; wasShut = false; }
+        }
+        const int a0 = on - (int) (sr * 0.002), a1 = on + (int) (sr * 0.010);     // the pick attack, as it comes out
+        for (int i = a0; i < a1; ++i) { attack += (double) y[(size_t) i] * y[(size_t) i]; attackRef += (double) ref[(size_t) i] * ref[(size_t) i]; }
+        const double attackDb = 10.0 * std::log10 (attack / std::max (attackRef, 1e-20));
+        const double tail = rmsDb (y.data() + (int) (sr * 3.7), (int) (sr * 1.2));
+        check (reopen == 0 && tail < -90.0 && attackDb > -1.0,
+               "gate: no chatter (" + juce::String (reopen) + " re-opens), shut in the hum 0.2 s after the note (" + db1 (tail)
+               + "), pick attack kept (" + db1 (attackDb) + ")");
+    }
+
+    // ---- silence for a long time: no CPU creep (denormals)
+    {
+        setDefaults (p); p.prepareToPlay (sr, block);
+        double c1 = 0, c2 = 0;
+        render (p, note, block, &c1);
+        std::vector<float> quiet ((size_t) (sr * 10.0), 0.f);
+        std::copy (note.begin(), note.begin() + (long) sr, quiet.begin());
+        render (p, quiet, block, &c2);
+        check (c2 > c1 * 0.7, "a long silence costs no more CPU than playing (" + juce::String (c1, 1) + "x playing, " + juce::String (c2, 1) + "x with silence)");
+    }
+
+    // ---- a user IR at another rate: resampled band-limited (no folded-back top), same gain
+    {
+        const double from = 96000.0;
+        std::vector<float> body ((size_t) (from * 0.1), 0.f), tone (body.size(), 0.f);
+        for (size_t i = 0; i < body.size(); ++i) body[i] = 0.3f * std::exp (-(float) i / (float) (from * 0.01));      // a body with a DC gain
+        for (int i = 0; i < 2000; ++i) tone[(size_t) (500 + i)] = 0.2f * (float) std::sin (juce::MathConstants<double>::twoPi * 30000.0 * i / from)
+                                                                 * (0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / 1999.f));
+        auto both = body; for (size_t i = 0; i < both.size(); ++i) both[i] += tone[i];
+        const auto yb = cerb::cab::resample (body, from, 48000.0), yy = cerb::cab::resample (both, from, 48000.0);
+        double sx = 0, sy = 0, eTone = 0, eFold = 0;
+        for (float v : body) sx += v;
+        for (float v : yb) sy += v;
+        for (float v : tone) eTone += (double) v * v;
+        for (size_t i = 0; i < yy.size(); ++i) eFold += (double) (yy[i] - yb[i]) * (yy[i] - yb[i]) * 2.0;   // (x2: half the samples)
+        const double foldDb = 10.0 * std::log10 (eFold / eTone + 1e-30), gainDb = 20.0 * std::log10 (std::abs (sy / sx));
+        check (foldDb < -60.0 && std::abs (gainDb) < 0.1 && std::abs ((double) yb.size() - body.size() * 0.5) < 2,
+               "96 kHz IR played at 48 kHz: a 30 kHz part doesn't fold back (" + db1 (foldDb) + "), same gain (" + juce::String (gainDb, 3) + " dB)");
+    }
+
+    // ---- the IR library: a preset asking for its IR by name gets it back (in a fresh instance)
+    {
+        CerberusProcessor a; a.setPlayConfigDetails (2, 2, sr, block); a.prepareToPlay (sr, block);
+        const juce::String nm ("CERBERUS test IR 1x15");
+        const auto err = a.loadUserIR (1, makeIrWav (48000.0, 1), nm);
+        const auto f = CerberusProcessor::irLibraryFile (nm);
+        CerberusProcessor b; b.setPlayConfigDetails (2, 2, sr, block); b.prepareToPlay (sr, block);
+        const auto err2 = b.loadLibraryIR (1, nm);
+        const auto err3 = b.loadLibraryIR (0, "no such IR here");
+        check (err.isEmpty() && f.existsAsFile() && err2.isEmpty() && b.userIRInfo (1)["n"].toString() == nm && err3.isNotEmpty(),
+               "IR library: kept on load, found again by name (" + f.getParentDirectory().getFullPathName() + ")");
+        f.deleteFile();
+    }
+
+    // ---- the DAW stops / jumps: reset() clears every tail at the next block; tail length covers the IR
+    {
+        setDefaults (p); p.prepareToPlay (sr, block);
+        play (p, note, {}, block);
+        p.reset();
+        const auto y = play (p, std::vector<float> ((size_t) block * 4, 0.f), {}, block);
+        const double after = rmsDb (y.data(), (int) y.size());
+        check (after < -120.0 && p.getTailLengthSeconds() > 0.08, "host reset: silence at once (" + db1 (after) + "), tail "
+               + juce::String (p.getTailLengthSeconds(), 2) + " s");
     }
 
     line (failures == 0 ? "ALL PASSED" : juce::String (failures) + " FAILED");

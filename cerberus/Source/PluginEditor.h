@@ -31,6 +31,10 @@ private:
     juce::String fallbackMessage;
     juce::ComponentBoundsConstrainer constrainer;
     std::vector<float> pageVals;                              // what the page shows (so only real changes are sent)
+    // a drag on the page = one gesture for the DAW (touch automation records it as one move): it opens with
+    // the first value and closes 300 ms after the last one
+    std::vector<juce::uint32> lastSet; std::vector<bool> gestureOpen;
+    void closeGestures (bool all);
     bool pageReady = false; int stateGen = 0;
     SpectrumView spectrum;
     float inDb = -90.f, outDb = -90.f;

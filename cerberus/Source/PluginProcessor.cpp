@@ -37,11 +37,19 @@ void CerberusProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     curSr = sampleRate > 0 ? sampleRate : 48000.0;
     curBlock = juce::jmax (32, samplesPerBlock);
-    engine.prepare (curSr, curBlock);
+    {
+        // the cab first: the engine's prepare() then starts with it in place (a bounce has its cab from the
+        // very first sample instead of fading it in). The lock also keeps the timer's cab rebuild from
+        // reaching the convolution while it is being prepared.
+        const juce::ScopedLock sl (irLock);
+        builtKey = cabKey(); lastBuild = juce::Time::getMillisecondCounter();
+        engine.setImpulse (buildCab(), curSr);
+        engine.prepare (curSr, curBlock);
+    }
     mono.setSize (1, juce::jmax (curBlock, 4096), false, true, true);
     setLatencySamples (engine.latency());
+    needReset.store (false);
     prepared = true;
-    updateCab (true);
 }
 
 Settings CerberusProcessor::readSettings() const
@@ -64,6 +72,7 @@ void CerberusProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     const int n = buffer.getNumSamples();
     const int inCh = getTotalNumInputChannels(), outCh = getTotalNumOutputChannels();
     if (! prepared || n <= 0) { buffer.clear(); return; }
+    if (needReset.exchange (false)) engine.reset();
     const Settings s = readSettings();
     float* m = mono.getWritePointer (0);
     const int cap = mono.getNumSamples();
@@ -81,14 +90,16 @@ void CerberusProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             const float* r = buffer.getReadPointer (1, done);
             double el = 0, er = 0;
             for (int i = 0; i < len; ++i) { el += (double) l[i] * l[i]; er += (double) r[i] * r[i]; }
-            float tl = wL, tr = wR;
-            if (el + er > 1.0e-10 * len)
+            // decide only while something is really playing (above about -60 dBFS): between notes, or with
+            // only hum on the inputs, keep the last choice, so the next note's attack isn't faded in
+            if (el + er > 1.0e-6 * len)
             {
-                if (er < el * 1.0e-3)      { tl = 1.f; tr = 0.f; }
-                else if (el < er * 1.0e-3) { tl = 0.f; tr = 1.f; }
-                else                       { tl = 0.5f; tr = 0.5f; }
+                if (er < el * 1.0e-3)      { foldL = 1.f; foldR = 0.f; }
+                else if (el < er * 1.0e-3) { foldL = 0.f; foldR = 1.f; }
+                else                       { foldL = 0.5f; foldR = 0.5f; }
             }
-            const float k = 1.f - std::exp (-1.f / (0.02f * (float) curSr));
+            const float tl = foldL, tr = foldR;
+            const float k = 1.f - std::exp (-1.f / (0.005f * (float) curSr));
             for (int i = 0; i < len; ++i)
             {
                 wL += (tl - wL) * k; wR += (tr - wR) * k;
@@ -121,14 +132,22 @@ const std::vector<float>* CerberusProcessor::userAt (int slot)
     if (std::abs (u.rate - curSr) < 0.5) return &u.data;
     if (u.atSrRate != curSr || u.atSr.empty())
     {
-        const double ratio = u.rate / curSr;                       // input samples per output sample
-        const int outLen = (int) std::floor ((double) u.data.size() / ratio);
-        u.atSr.assign ((size_t) juce::jmax (1, outLen), 0.f);
-        juce::LagrangeInterpolator li;
-        li.process (ratio, u.data.data(), u.atSr.data(), outLen);
+        u.atSr = cab::resample (u.data, u.rate, curSr);            // band-limited: no folded-back hiss
         u.atSrRate = curSr;
     }
     return &u.atSr;
+}
+
+juce::AudioBuffer<float> CerberusProcessor::buildCab()
+{
+    auto v = [this] (int i) { return raw[(size_t) i]->load(); };
+    cab::Spec sp;
+    sp.irA = (int) v (P_irA); sp.irB = (int) v (P_irB); sp.blend = v (P_irBl) * 0.01f; sp.mic = (int) v (P_mic);
+    sp.posX = v (P_posX); sp.posY = v (P_posY); sp.dist = v (P_mDist) * 0.01f;
+    sp.userA = userAt (0); sp.userB = userAt (1);
+    auto ir = cab::build (sp, curSr);
+    tailSecs.store (0.2 + (double) ir.getNumSamples() / curSr);
+    return ir;
 }
 
 void CerberusProcessor::updateCab (bool force)
@@ -141,15 +160,30 @@ void CerberusProcessor::updateCab (bool force)
     if (! force && now - lastBuild < 90) return;                  // while a knob moves: ~10 rebuilds a second
     lastBuild = now;
     builtKey = key;
-    auto v = [this] (int i) { return raw[(size_t) i]->load(); };
-    cab::Spec sp;
-    sp.irA = (int) v (P_irA); sp.irB = (int) v (P_irB); sp.blend = v (P_irBl) * 0.01f; sp.mic = (int) v (P_mic);
-    sp.posX = v (P_posX); sp.posY = v (P_posY); sp.dist = v (P_mDist) * 0.01f;
-    sp.userA = userAt (0); sp.userB = userAt (1);
-    engine.setImpulse (cab::build (sp, curSr), curSr);
+    engine.setImpulse (buildCab(), curSr);
 }
 
-juce::String CerberusProcessor::loadUserIR (int slot, const juce::MemoryBlock& wavBytes, const juce::String& name)
+juce::File CerberusProcessor::irLibrary()
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("CERBERUS").getChildFile ("IRs");
+}
+
+juce::File CerberusProcessor::irLibraryFile (const juce::String& name)
+{
+    auto safe = juce::File::createLegalFileName (name.trim()).substring (0, 60).trim();
+    if (safe.isEmpty()) safe = "IR";
+    return irLibrary().getChildFile (safe + ".wav");
+}
+
+juce::String CerberusProcessor::loadLibraryIR (int slot, const juce::String& name)
+{
+    const auto f = irLibraryFile (name);
+    juce::MemoryBlock mb;
+    if (! f.existsAsFile() || ! f.loadFileAsData (mb)) return "\"" + name + "\" isn't in the IR library any more";
+    return loadUserIR (slot, mb, name, false);
+}
+
+juce::String CerberusProcessor::loadUserIR (int slot, const juce::MemoryBlock& wavBytes, const juce::String& name, bool keepCopy)
 {
     if (slot < 0 || slot > 1) return "Unknown slot";
     if (wavBytes.getSize() < 44) return "That file is empty";
@@ -175,6 +209,11 @@ juce::String CerberusProcessor::loadUserIR (int slot, const juce::MemoryBlock& w
     while (last > (int) (reader->sampleRate * 0.01) && std::abs (m[(size_t) last]) < peak * 3.0e-5f) --last;
     m.resize ((size_t) last + 1);
 
+    if (keepCopy && name.isNotEmpty())                               // into the library, for presets that use it
+    {
+        const auto f = irLibraryFile (name);
+        if (f.getParentDirectory().createDirectory().wasOk()) f.replaceWithData (wavBytes.getData(), wavBytes.getSize());
+    }
     const double ms = 1000.0 * (double) m.size() / reader->sampleRate;
     juce::String meta;
     meta << "Your IR  ·  " << juce::String (reader->sampleRate / 1000.0, reader->sampleRate == std::floor (reader->sampleRate / 1000.0) * 1000.0 ? 0 : 1)
@@ -215,15 +254,15 @@ juce::var CerberusProcessor::userIRInfo (int slot) const
     return juce::var (o);
 }
 
-void CerberusProcessor::setParamFromUi (const juce::String& id, float value)
+void CerberusProcessor::setParamFromUi (const juce::String& id, float value, bool wrapGesture)
 {
     if (auto* p = apvts.getParameter (id))
     {
         const float norm = p->convertTo0to1 (value);
         if (std::abs (p->getValue() - norm) < 1.0e-7f) return;
-        p->beginChangeGesture();
+        if (wrapGesture) p->beginChangeGesture();
         p->setValueNotifyingHost (norm);
-        p->endChangeGesture();
+        if (wrapGesture) p->endChangeGesture();
     }
 }
 
@@ -245,7 +284,7 @@ void CerberusProcessor::getStateInformation (juce::MemoryBlock& dest)
             e->setAttribute ("data", juce::MemoryBlock (u.data.data(), u.data.size() * sizeof (float)).toBase64Encoding());
         }
     }
-    root.createNewChildElement ("UI")->setAttribute ("json", uiState);
+    root.createNewChildElement ("UI")->setAttribute ("json", getUiState());
     copyXmlToBinary (root, dest);
 }
 
@@ -271,12 +310,15 @@ void CerberusProcessor::setStateInformation (const void* data, int size)
             ++u.gen;
         }
     }
-    if (auto* ui = xml->getChildByName ("UI")) uiState = ui->getStringAttribute ("json");
+    if (auto* ui = xml->getChildByName ("UI")) setUiState (ui->getStringAttribute ("json"));
     ++stateGen;
     if (juce::MessageManager::getInstanceWithoutCreating() != nullptr && juce::MessageManager::getInstance()->isThisTheMessageThread())
         updateCab (true);
     else
+    {
+        const juce::ScopedLock sl (irLock);
         builtKey = {};                                            // the timer rebuilds it
+    }
 }
 
 juce::AudioProcessorEditor* CerberusProcessor::createEditor()

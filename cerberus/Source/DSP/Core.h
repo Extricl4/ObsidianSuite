@@ -139,6 +139,45 @@ public:
     float c0 = 1, c1 = 0, c2 = 0, d1 = 0, d2 = 0, z1 = 0, z2 = 0;
 };
 
+/** The same RBJ biquad in double precision (coefficients and state): for low corners at high sample
+    rates (a 60 Hz crossover at 192 kHz), where float loses the low end's accuracy. */
+class BiquadD
+{
+public:
+    using Type = Biquad::Type;
+    void set (Type t, double sr, double f, double q, double gainDb = 0.0)
+    {
+        f = std::min (std::max (f, 10.0), sr * 0.495);
+        q = std::max (0.05, q);
+        const double A = std::pow (10.0, gainDb / 40.0);
+        const double w = juce::MathConstants<double>::twoPi * f / sr, cw = std::cos (w), sw = std::sin (w), al = sw / (2.0 * q);
+        double b0 = 1, b1 = 0, b2 = 0, a0 = 1, a1 = 0, a2 = 0;
+        switch (t)
+        {
+            case Biquad::LP:   b0 = (1 - cw) * 0.5; b1 = 1 - cw; b2 = b0; a0 = 1 + al; a1 = -2 * cw; a2 = 1 - al; break;
+            case Biquad::HP:   b0 = (1 + cw) * 0.5; b1 = -(1 + cw); b2 = b0; a0 = 1 + al; a1 = -2 * cw; a2 = 1 - al; break;
+            case Biquad::Peak: b0 = 1 + al * A; b1 = -2 * cw; b2 = 1 - al * A; a0 = 1 + al / A; a1 = -2 * cw; a2 = 1 - al / A; break;
+            default:           break;
+        }
+        if (t == Biquad::LP)                 // 1 - cos(w), written so it doesn't cancel at low corners
+        {
+            const double s2 = std::sin (0.5 * w), omc = 2.0 * s2 * s2;
+            b0 = omc * 0.5; b1 = omc; b2 = b0;
+        }
+        const double inv = 1.0 / a0;
+        c0 = b0 * inv; c1 = b1 * inv; c2 = b2 * inv; d1 = a1 * inv; d2 = a2 * inv;
+    }
+    void reset()                     { z1 = z2 = 0; }
+    inline float process (float xf)
+    {
+        const double x = xf, y = c0 * x + z1;
+        z1 = c1 * x - d1 * y + z2;
+        z2 = c2 * x - d2 * y;
+        return (float) y;
+    }
+    double c0 = 1, c1 = 0, c2 = 0, d1 = 0, d2 = 0, z1 = 0, z2 = 0;
+};
+
 /** Zavalishin TPT state-variable filter: stable under fast modulation. */
 class Svf
 {

@@ -46,6 +46,10 @@ float userCorrectionDb (const Spec& s, float f);
 /** The final mono impulse response for the convolution, at sample rate sr. */
 juce::AudioBuffer<float> build (const Spec& s, double sr);
 
+/** Band-limited resampling of an IR (windowed sinc, Kaiser, cut-off below both Nyquists): a 96 kHz IR
+    played at 48 kHz doesn't fold its top octave back down as hiss. */
+std::vector<float> resample (const std::vector<float>& x, double fromRate, double toRate);
+
 /** Minimum-phase impulse response (length len) with the magnitude given by magDb(f). */
 std::vector<float> minimumPhase (float (*magDb) (const void* ctx, float f), const void* ctx, double sr, int len);
 } // namespace cerb::cab

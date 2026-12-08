@@ -383,9 +383,11 @@ componentDidUpdate(){
 if(!this.host||!this.ready)return;const s=this.state,f=this.flat(s),ch=[];
 for(const k in f)if(f[k]!==this.synced[k]){this.synced[k]=f[k];ch.push(k,f[k])}
 if(ch.length)this.send('set',ch);
-for(const sl of ['A','B']){const u=s['u'+sl],n=u?u.n:null;if(n!==this.syncedU[sl]){this.syncedU[sl]=n;if(n===null)this.send('clearIR',sl)}}
+for(const sl of ['A','B']){const u=s['u'+sl],n=u?u.n:null;if(n!==this.syncedU[sl]){this.syncedU[sl]=n;if(n===null)this.send('clearIR',sl);else this.libIR(sl,n)}}
 const ui=JSON.stringify({cur:s.cur,dirty:s.dirty,page:s.page,an:s.an,name:this.curName()});if(ui!==this.syncedUi){this.syncedUi=ui;this.send('ui',ui)}}
 call(cmd,...args){return new Promise(res=>{if(!this.host){res(null);return}const id=1e6+(this.nid++);this.calls.set(id,res);try{this.host.emitEvent('__juce__invoke',{name:'cerberusCall',params:[cmd,...args],resultId:id})}catch(_){this.calls.delete(id);res(null)}setTimeout(()=>{if(this.calls.has(id)){this.calls.delete(id);res(null)}},15000)})}
+libIR(sl,n){this.call('libIR',sl,n).then(r=>{if(this.syncedU[sl]!==n)return;if(r&&r.ok){this.setState({['u'+sl]:{n:r.name,m:r.meta}});return}
+this.syncedU[sl]=null;this.send('clearIR',sl);this.setState({['u'+sl]:null});this.flash('IR '+sl+': '+((r&&r.error)||'"'+n+'" could not be loaded')+'. Playing the built-in cab.')})}
 send(cmd,...args){if(!this.host)return;try{this.host.emitEvent('__juce__invoke',{name:'cerberusCall',params:[cmd,...args],resultId:0})}catch(_){}}
 flat(s){const o={};for(const id in P)o[id]=s.p[id];for(const k in ON0)o['on_'+k]=s.on[k]?1:0;o.irA=s.irA;o.irB=s.irB;o.mic=s.mic;o.posX=s.pos.x;o.posY=s.pos.y;return o}
 fromHost(m){if(!m)return;

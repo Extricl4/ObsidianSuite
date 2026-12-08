@@ -41,6 +41,7 @@ CerberusEditor::CerberusEditor (CerberusProcessor& p) : AudioProcessorEditor (p)
        #endif
         ;
     pageVals.assign (paramDefs().size(), std::numeric_limits<float>::quiet_NaN());
+    lastSet.assign (paramDefs().size(), 0); gestureOpen.assign (paramDefs().size(), false);
 
     if (WBC::areOptionsSupported (options))
     {
@@ -72,7 +73,19 @@ CerberusEditor::CerberusEditor (CerberusProcessor& p) : AudioProcessorEditor (p)
     startTimerHz (30);
 }
 
-CerberusEditor::~CerberusEditor() { stopTimer(); web.reset(); }
+CerberusEditor::~CerberusEditor() { stopTimer(); closeGestures (true); web.reset(); }
+
+void CerberusEditor::closeGestures (bool all)
+{
+    const auto now = juce::Time::getMillisecondCounter();
+    const auto& defs = paramDefs();
+    for (size_t i = 0; i < defs.size(); ++i)
+        if (gestureOpen[i] && (all || now - lastSet[i] > 300))
+        {
+            if (auto* p = proc.apvts.getParameter (defs[i].id)) p->endChangeGesture();
+            gestureOpen[i] = false;
+        }
+}
 
 void CerberusEditor::paint (juce::Graphics& g)
 {
@@ -104,7 +117,7 @@ juce::var CerberusEditor::stateForPage()
     o->setProperty ("uA", proc.userIRInfo (0));
     o->setProperty ("uB", proc.userIRInfo (1));
     o->setProperty ("app", standaloneDevices != nullptr);
-    o->setProperty ("ui", proc.uiState);
+    o->setProperty ("ui", proc.getUiState());
     return juce::var (o);
 }
 
@@ -120,7 +133,10 @@ juce::var CerberusEditor::handle (const juce::String& cmd, const juce::Array<juc
                 const int idx = paramIndex (id); if (idx < 0) continue;
                 const float v = (float) (double) (*arr)[i + 1];
                 if (! std::isfinite (v)) continue;
-                proc.setParamFromUi (id, v);
+                if (! gestureOpen[(size_t) idx])
+                    if (auto* prm = proc.apvts.getParameter (id)) { prm->beginChangeGesture(); gestureOpen[(size_t) idx] = true; }
+                lastSet[(size_t) idx] = juce::Time::getMillisecondCounter();
+                proc.setParamFromUi (id, v, false);
                 pageVals[(size_t) idx] = proc.apvts.getRawParameterValue (id)->load();   // (as stored: no echo)
             }
         return {};
@@ -143,7 +159,17 @@ juce::var CerberusEditor::handle (const juce::String& cmd, const juce::Array<juc
         else o->setProperty ("error", err);
         return juce::var (o);
     }
-    if (cmd == "ui") { proc.uiState = a[0].toString().substring (0, 4000); return {}; }
+    if (cmd == "ui") { proc.setUiState (a[0].toString().substring (0, 4000)); return {}; }
+    if (cmd == "libIR")
+    {
+        const int slot = a[0].toString() == "B" ? 1 : 0;
+        auto* o = new juce::DynamicObject();
+        const auto err = proc.loadLibraryIR (slot, a[1].toString());
+        o->setProperty ("ok", err.isEmpty());
+        if (err.isEmpty()) { const auto info = proc.userIRInfo (slot); o->setProperty ("name", info["n"]); o->setProperty ("meta", info["m"]); }
+        else o->setProperty ("error", err);
+        return juce::var (o);
+    }
     if (cmd == "audioSettings") { showAudioSettings(); return {}; }
     return {};
 }
@@ -169,6 +195,7 @@ void CerberusEditor::showAudioSettings()
 void CerberusEditor::timerCallback()
 {
     if (uiTestFile != juce::File()) uiTestStep();
+    closeGestures (false);
     if (! pageReady) return;
     if (proc.stateGen.load() != stateGen)                    // a saved state was loaded (the DAW opened a project)
     {

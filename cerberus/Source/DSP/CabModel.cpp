@@ -214,6 +214,44 @@ float userCorrectionDb (const Spec& s, float f)
          + (distDb (f, s.dist) - distDb (f, kDefaultDist));
 }
 
+std::vector<float> resample (const std::vector<float>& x, double fromRate, double toRate)
+{
+    if (x.empty() || fromRate <= 0 || toRate <= 0) return {};
+    if (std::abs (fromRate - toRate) < 0.5) return x;
+    const double ratio = toRate / fromRate;                              // output samples per input sample
+    const size_t outLen = (size_t) std::max (1.0, std::floor ((double) x.size() * ratio));
+    const double fc = 0.47 * std::min (1.0, ratio);                      // cut-off, cycles per input sample
+    const double reach = 24.0 / std::min (1.0, ratio);                   // kernel half-width, input samples
+    // Kaiser window (beta 8, ~-80 dB side lobes), tabulated
+    constexpr int kTab = 4096;
+    static const std::vector<double> win = []
+    {
+        auto bessel0 = [] (double v) { double sum = 1, t = 1; for (int k = 1; k < 40; ++k) { t *= (v / (2 * k)) * (v / (2 * k)); sum += t; } return sum; };
+        std::vector<double> w (kTab + 2);
+        const double beta = 8.0, i0b = bessel0 (beta);
+        for (int i = 0; i <= kTab + 1; ++i) { const double u = std::min (1.0, (double) i / kTab); w[(size_t) i] = bessel0 (beta * std::sqrt (1.0 - u * u)) / i0b; }
+        return w;
+    }();
+    std::vector<float> y (outLen, 0.f);
+    const double pi = juce::MathConstants<double>::pi;
+    for (size_t o = 0; o < outLen; ++o)
+    {
+        const double c = (double) o / ratio;                             // where this output sample sits in the input
+        const int i0 = std::max (0, (int) std::ceil (c - reach)), i1 = std::min ((int) x.size() - 1, (int) std::floor (c + reach));
+        double acc = 0;
+        for (int i = i0; i <= i1; ++i)
+        {
+            const double t = (double) i - c, u = std::abs (t) / reach * kTab;
+            const int k = (int) u; const double fr = u - k;
+            const double w = win[(size_t) k] + fr * (win[(size_t) k + 1] - win[(size_t) k]);
+            const double arg = pi * 2.0 * fc * t;
+            acc += (double) x[(size_t) i] * 2.0 * fc * (std::abs (arg) < 1e-12 ? 1.0 : std::sin (arg) / arg) * w;
+        }
+        y[o] = (float) (acc / ratio);       // an IR is a density: more samples per second, each one smaller (same gain)
+    }
+    return y;
+}
+
 std::vector<float> minimumPhase (float (*magDb) (const void*, float), const void* ctx, double sr, int len)
 {
     const size_t n = fftSizeFor (sr);
