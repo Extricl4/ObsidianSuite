@@ -75,7 +75,7 @@ face = dict(key='obsidian', name='Obsidian', accent='#4d8cff', based='Omega Ampw
             dims=AMP['map']['buttons'], switches=[], caps=caps, gain=AMP['map']['gainKnob'], mid=None, master=None)
 
 bases = {'obsidian_on': Image.open(L / 'obsidian' / 'on.png'), 'obsidian_off': Image.open(L / 'obsidian_pwdn' / 'off.png')}
-cut, (dx, dy), (W, H) = trim('obsidian', bases)
+cut, (dx, dy), (W, H) = trim('obsidian', bases, mask_from=bases['obsidian_on'])   # one outline for both: the dark off render lost its left edge on its own
 (OUT / 'img').mkdir(parents=True, exist_ok=True)
 imgs = []
 for bn, im in cut.items():
