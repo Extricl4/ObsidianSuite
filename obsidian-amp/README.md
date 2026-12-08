@@ -6,8 +6,12 @@ VST3 for your DAW, plus OBSIDIAN.exe to play without a DAW. Separate from Obsidi
 ## Install
 - **VST3:** copy `OBSIDIAN.vst3` (the whole folder) to `C:\Program Files\Common Files\VST3\`, then rescan plugins in your DAW.
 - **App:** run `OBSIDIAN.exe`. The first time, it picks your ASIO driver if you have one (e.g. Focusrite USB ASIO).
-  The gear button under the amp opens the audio settings. Your guitar goes into input 1.
+  The gear button (top right of the window) opens the audio settings. Your guitar goes into input 1.
 - The window needs the Microsoft Edge WebView2 Runtime, which is part of Windows 11.
+
+## The window
+The amp head in a plain grey frame. The round button top left turns OBSIDIAN on and off (the same as the amp's
+POWER switch: off passes your dry guitar through). Hover the CAPTURE selector to see which capture and boost play.
 
 ## The controls
 | Control | What it does |
@@ -21,7 +25,7 @@ VST3 for your DAW, plus OBSIDIAN.exe to play without a DAW. Separate from Obsidi
 | **DETAIL** | Presence (5.5 kHz). |
 | **LEVEL**, **MASTER** | Output volume (±12 dB and ±15 dB). 5 = as captured. |
 | **ACTIVE / POWER** | Amp on or off. Off passes your dry guitar through. |
-| **CAB** (under the amp) | The built-in Mesa 4x12 for the amp-only captures. Turn it off to use your own IR loader after OBSIDIAN. Full rigs (IV, V) keep their own cab. |
+| **Cab** (DAW parameter, on by default) | The built-in Mesa 4x12 for the amp-only captures. Turn it off in your DAW's parameter list to use your own IR loader after OBSIDIAN. Full rigs (IV, V) keep their own cab. |
 
 Every setting is level matched, so switching doesn't jump in volume. Switching while you play crossfades, so it never clicks.
 Everything can be automated from your DAW and is saved with your project.

@@ -16,10 +16,11 @@ face = dict(W=W, H=H, knobs=[dict(b=k['b'], o=k['o'], c=k['c'], r=k['r']) for k 
             leds=F['leds'], buttons=F['buttons'], power=F['power'])
 imgs = {n: uri(n) for n in sorted(os.listdir(os.path.join(ROOT, 'Face', 'img')))}
 
-PAGE_W = 1180
-FACE_H = round(PAGE_W * H / W, 2)
-BAR_H = 64
-PAGE_H = round(FACE_H + BAR_H)
+PAGE_W = 1180                     # the window: a plain grey frame around the amp head
+SIDE, TOP, BOTTOM = 30, 58, 30    # grey around the head (the top strip holds the on/off button)
+FACE_W = PAGE_W - 2 * SIDE
+FACE_H = round(FACE_W * H / W, 2)
+PAGE_H = round(TOP + FACE_H + BOTTOM)
 
 html = r'''<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -27,10 +28,10 @@ html = r'''<!DOCTYPE html>
 <title>OBSIDIAN</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{width:100%;height:100%;background:#0b0b0c;overflow:hidden;user-select:none;-webkit-user-select:none;
-  font-family:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;color:#b9b6bf}
-#app{position:absolute;left:0;top:0;width:__PW__px;height:__PH__px;transform-origin:0 0}
-#face{position:absolute;left:0;top:0;width:__PW__px;height:__FH__px;overflow:hidden}
+html,body{width:100%;height:100%;background:#3c3c3f;overflow:hidden;user-select:none;-webkit-user-select:none;
+  font-family:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;color:#cfcdd3}
+#app{position:absolute;left:0;top:0;width:__PW__px;height:__PH__px;transform-origin:0 0;background:#3c3c3f}
+#face{position:absolute;left:__SIDE__px;top:__TOP__px;width:__FW__px;height:__FH__px;filter:drop-shadow(0 12px 20px rgba(0,0,0,.45))}
 #face img{position:absolute;pointer-events:none;-webkit-user-drag:none}
 .base{left:0;top:0;width:100%;height:100%;transition:opacity .5s ease}
 .spr{opacity:0;transition:opacity .07s linear}
@@ -41,33 +42,27 @@ html,body{width:100%;height:100%;background:#0b0b0c;overflow:hidden;user-select:
 .tip{position:absolute;transform:translate(-50%,-135%);padding:4px 9px;border-radius:4px;background:rgba(10,10,12,.92);
   border:1px solid #2a2a30;color:#e6e3ea;font-size:12px;letter-spacing:.08em;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .12s}
 .tip.on{opacity:1}
-#bar{position:absolute;left:0;top:__FH__px;width:__PW__px;height:__BH__px;display:flex;align-items:center;gap:18px;padding:0 22px;
-  background:linear-gradient(#0e0e10,#09090a);border-top:1px solid #1c1c20}
-#read{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
-#read b{font-weight:600;font-size:13px;letter-spacing:.16em;color:#d8d5dd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#read span{font-size:11.5px;letter-spacing:.06em;color:#7e7b86;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#read .warn{color:#e08a7a}
-.pill{height:32px;padding:0 14px;border-radius:16px;border:1px solid #2b2b31;background:#121215;color:#9b98a3;font:inherit;
-  font-size:11px;font-weight:600;letter-spacing:.18em;cursor:pointer;display:flex;align-items:center;gap:9px}
-.pill i{width:7px;height:7px;border-radius:50%;background:#2c2c33;box-shadow:inset 0 0 0 1px #3a3a42}
-.pill.on i{background:#4d8cff;box-shadow:0 0 8px rgba(77,140,255,.7)}
-.pill.on{color:#d8d5dd;border-color:#34343c}
-.pill.dim{opacity:.45;cursor:default}
-.pill:focus-visible{outline:2px solid rgba(77,140,255,.55);outline-offset:2px}
-#gear{width:32px;padding:0;justify-content:center;display:none}
+.round{position:absolute;top:__BTN_Y__px;width:34px;height:34px;border-radius:50%;border:1px solid #2a2a2d;cursor:pointer;
+  background:linear-gradient(#4a4a4e,#36363a);box-shadow:0 1px 0 rgba(255,255,255,.07) inset,0 2px 5px rgba(0,0,0,.35);
+  display:flex;align-items:center;justify-content:center;padding:0;outline:none}
+.round:focus-visible{box-shadow:0 0 0 2px rgba(77,140,255,.6)}
+.round svg{width:16px;height:16px}
+#onoff{left:__SIDE__px}
+#onoff svg{stroke:#6d6c72;fill:none;stroke-width:2.2;stroke-linecap:round;transition:stroke .2s,filter .2s}
+#onoff.on svg{stroke:#7fb0ff;filter:drop-shadow(0 0 4px rgba(77,140,255,.9))}
+#onoff.on{border-color:#25324a}
+#gear{right:__SIDE__px;display:none}
 #gear.app{display:flex}
-#gear svg{width:16px;height:16px;fill:#9b98a3}
-#ver{font-size:10px;letter-spacing:.2em;color:#45434b}
+#gear svg{fill:#8f8e94}
+#msg{position:absolute;top:__BTN_Y__px;height:34px;left:90px;right:90px;display:flex;align-items:center;justify-content:center;
+  font-size:12px;letter-spacing:.06em;color:#f0a090;pointer-events:none}
 </style></head>
 <body>
 <div id="app">
+  <button class="round" id="onoff" data-id="onoff" aria-label="OBSIDIAN on / off" aria-pressed="true" title="On / off (off passes your dry guitar through)"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></button>
+  <div id="msg"></div>
+  <button class="round" id="gear" title="Audio settings (interface, inputs, buffer size)" aria-label="Audio settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
   <div id="face"></div>
-  <div id="bar">
-    <div id="read"><b></b><span></span></div>
-    <button class="pill" id="cab" data-id="cab" aria-pressed="true" title="The built-in 4x12 cab for the amp-only captures (I, II, III). Turn it off to use your own IR loader after OBSIDIAN."><i></i>CAB</button>
-    <button class="pill" id="gear" title="Audio settings (interface, inputs, buffer size)" aria-label="Audio settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
-    <span id="ver"></span>
-  </div>
 </div>
 <script>
 'use strict';
@@ -155,11 +150,10 @@ function wire() {
   cap.addEventListener('click', e => step(e.shiftKey ? -1 : 1));
   cap.addEventListener('contextmenu', e => { e.preventDefault(); step(-1); });
   cap.addEventListener('wheel', e => { e.preventDefault(); const v = clamp(S.capture - Math.sign(e.deltaY), 0, 4); if (v !== S.capture) { send('begin', 'capture'); setParam('capture', v); send('end', 'capture'); } }, {passive: false});
-  cap.title = 'CAPTURE: click for the next, right-click (or Shift-click) for the one before';
   btn('highlow').title = 'HIGH / LOW: HIGH puts a boost in front of the amp';
   btn('voice').title = 'VOICE: UPPER or LOWER mids';
   btn('power').title = 'POWER: amp on / off (off passes your dry guitar)';
-  $('#cab').addEventListener('click', () => flip('cab'));
+  $('#onoff').addEventListener('click', () => flip('power'));
   $('#gear').addEventListener('click', () => send('audioSettings'));
 }
 
@@ -193,14 +187,10 @@ function draw() {
   set('voice', !!S.voice, 'VOICE: ' + (S.voice ? 'LOWER' : 'UPPER'));
   set('power', on, 'POWER: ' + (on ? 'ON' : 'OFF'));
   set('capture', S.capture > 0, 'CAPTURE: ' + ROMAN[S.capture]);
-  const cab = $('#cab'), rig = S.capture >= 3;
-  cab.classList.toggle('on', !!S.cab); cab.classList.toggle('dim', rig); cab.setAttribute('aria-pressed', S.cab ? 'true' : 'false');
+  const oo = $('#onoff'); oo.classList.toggle('on', on); oo.setAttribute('aria-pressed', on ? 'true' : 'false');
   const [a, b] = describe();
-  const ra = $('#read b'), rb = $('#read span');
-  const ta = on ? a : 'AMP OFF', tb = problem ? problem : (on ? b : 'your dry guitar passes straight through');
-  if (ra.textContent !== ta) ra.textContent = ta;
-  if (rb.textContent !== tb) rb.textContent = tb;
-  rb.classList.toggle('warn', !!problem);
+  document.querySelector('.hot[data-id="capture"]').title = a + '\n' + b + '\nClick for the next, right-click for the one before';
+  const m = $('#msg'); if (m.textContent !== problem) m.textContent = problem;
 }
 function fromHost(m) {
   if (!m) return;
@@ -209,7 +199,6 @@ function fromHost(m) {
     if (st.params) Object.assign(S, st.params);
     if (typeof st.app === 'boolean') $('#gear').classList.toggle('app', st.app);
     if (typeof st.problem === 'string') problem = st.problem ? 'Not loaded: ' + st.problem.split('\n')[0] : '';
-    if (st.version) $('#ver').textContent = 'v' + st.version;
   }
   if (m.params) for (const k in m.params) if (!(k in pending)) S[k] = m.params[k];
   if (st || m.params) draw();
@@ -235,7 +224,8 @@ window.__obsidian = {S, draw, fromHost};
 html = (html.replace('__FACE__', json.dumps(face, separators=(',', ':')))
             .replace('__IMGS__', json.dumps(imgs, separators=(',', ':')))
             .replace('__PW__', str(PAGE_W)).replace('__PH__', str(PAGE_H))
-            .replace('__FH__', str(FACE_H)).replace('__BH__', str(BAR_H)))
+            .replace('__FH__', str(FACE_H)).replace('__FW__', str(FACE_W)).replace('__SIDE__', str(SIDE))
+            .replace('__TOP__', str(TOP)).replace('__BTN_Y__', str((TOP - 34) // 2 + 1)))
 out = os.path.join(ROOT, 'WebUI', 'index.html')
 open(out, 'w', encoding='utf-8').write(html)
-print('wrote', out, f'{len(html) / 1024:.0f} KB', f'page {PAGE_W}x{PAGE_H} (face {FACE_H})')
+print('wrote', out, f'{len(html) / 1024:.0f} KB', f'page {PAGE_W}x{PAGE_H} (face {FACE_W}x{FACE_H})')

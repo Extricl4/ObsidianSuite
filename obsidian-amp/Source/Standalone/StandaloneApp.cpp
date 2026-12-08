@@ -1,7 +1,7 @@
 // =============================================================================
 //  The standalone OBSIDIAN.exe: our own window around the plugin (same idea as
 //  the Obsidian app, plugin/Source/Standalone/StandaloneApp.cpp):
-//   * no JUCE "Options" bar: the gear in the bar under the amp opens the
+//   * no JUCE "Options" bar: the gear at the top right opens the
 //     audio settings (device, inputs, buffer size)
 //   * the input is never muted (it's an amp)
 //   * first launch: picks ASIO if a driver is installed (e.g. Focusrite USB ASIO)
@@ -20,7 +20,7 @@ class MainWindow : public juce::DocumentWindow
 {
 public:
     MainWindow (juce::StandalonePluginHolder& h, juce::PropertySet* props)
-        : DocumentWindow ("OBSIDIAN", juce::Colour (0xff0b0b0c), DocumentWindow::allButtons), holder (h), settings (props)
+        : DocumentWindow ("OBSIDIAN", juce::Colour (0xff3c3c3f), DocumentWindow::allButtons), holder (h), settings (props)
     {
         setUsingNativeTitleBar (true);
         if (auto* p = holder.processor.get())
@@ -33,7 +33,7 @@ public:
             }
         }
         setResizable (true, false);
-        setResizeLimits (590, 274, 2360, 1096);
+        setResizeLimits (590, 274, 2360, 1094);
         if (settings != nullptr && settings->containsKey ("windowPos"))
             restoreWindowStateFromString (settings->getValue ("windowPos"));
         else

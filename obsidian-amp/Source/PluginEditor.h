@@ -15,7 +15,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int kWidth = 1180, kHeight = 548;      // the page's own size (it scales itself to fit)
+    static constexpr int kWidth = 1180, kHeight = 547;      // the page's own size: the amp head in a grey frame (it scales itself to fit)
 
 private:
     void timerCallback() override;

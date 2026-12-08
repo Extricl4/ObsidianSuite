@@ -25,7 +25,7 @@ ObsidianEditor::ObsidianEditor (ObsidianProcessor& p) : AudioProcessorEditor (p)
                                      .withUserDataFolder (dataFolder().getChildFile ("WebView2"))
                                      .withStatusBarDisabled()
                                      .withBuiltInErrorPageDisabled()
-                                     .withBackgroundColour (juce::Colour (0xff0b0b0c)))
+                                     .withBackgroundColour (juce::Colour (0xff3c3c3f)))
        #endif
         .withNativeIntegrationEnabled()
         .withKeepPageLoadedWhenBrowserIsHidden()
@@ -75,7 +75,7 @@ ObsidianEditor::~ObsidianEditor() { stopTimer(); web.reset(); }
 
 void ObsidianEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xff0b0b0c));
+    g.fillAll (juce::Colour (0xff3c3c3f));
     if (fallbackMessage.isNotEmpty())
     {
         g.setColour (juce::Colour (0xffd9d6de)); g.setFont (juce::FontOptions (16.0f));
@@ -186,11 +186,11 @@ void ObsidianEditor::uiTestStep()
         js ("page title", "document.title");
         js ("click HIGH/LOW", "(() => { const b = document.querySelector('[data-id=\"highlow\"]'); if (!b) return 'no switch'; b.click(); return 'clicked'; })()");
         js ("click CAPTURE", "(() => { const b = document.querySelector('[data-id=\"capture\"]'); if (!b) return 'no selector'; b.click(); return 'clicked'; })()");
-        js ("click CAB", "(() => { const b = document.querySelector('[data-id=\"cab\"]'); if (!b) return 'no cab button'; b.click(); return 'clicked'; })()");
+        js ("click ON/OFF", "(() => { const b = document.querySelector('[data-id=\"onoff\"]'); if (!b) return 'no on/off button'; b.click(); return 'clicked'; })()");
     }
     if (uiTestTick == 30 * 6)
     {
-        uiTestLog.add ("engine after clicks: highlow = " + val ("highlow") + ", capture = " + val ("capture") + ", cab = " + val ("cab"));
+        uiTestLog.add ("engine after clicks: highlow = " + val ("highlow") + ", capture = " + val ("capture") + ", power = " + val ("power"));
         if (auto* q = proc.apvts.getParameter ("gain")) q->setValueNotifyingHost (q->convertTo0to1 (8.f));   // as DAW automation would
         if (auto* q = proc.apvts.getParameter ("voice")) q->setValueNotifyingHost (1.f);
     }
