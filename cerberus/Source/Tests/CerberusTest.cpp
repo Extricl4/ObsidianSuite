@@ -266,6 +266,7 @@ int main (int argc, char** argv)
     const double inDb = rmsDb (bass.x.data(), bass.notesEnd);
     line ("input: " + db1 (inDb) + " RMS over the notes, " + juce::String (bass.x.size() / sr, 1) + " s");
 
+    static_assert (sizeof (CerberusProcessor) < 64 * 1024, "keep the plugin object small (hosts and this test may put it on the stack)");
     CerberusProcessor p;
     p.setPlayConfigDetails (2, 2, sr, block);
     p.prepareToPlay (sr, block);

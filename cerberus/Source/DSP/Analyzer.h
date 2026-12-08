@@ -32,7 +32,7 @@ public:
         for (int i = 0; i < n; ++i) out[i] = ring[(size_t) ((w - n + i) & (kRing - 1))];
     }
 private:
-    std::array<float, kRing> ring {};
+    std::vector<float> ring = std::vector<float> ((size_t) kRing, 0.f);   // on the heap: a plugin object stays small
     std::atomic<int> write { 0 };
 };
 
