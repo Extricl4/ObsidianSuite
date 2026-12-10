@@ -39,6 +39,11 @@ const std::vector<ParamDef>& paramDefs()
         { "on_high","High distortion on", 0.f,    1.f,     1.f, Kind::Bool,   ""   },
         { "on_eq",  "Equalizer on",       0.f,    1.f,     1.f, Kind::Bool,   ""   },
         { "on_cab", "Cab on",             0.f,    1.f,     1.f, Kind::Bool,   ""   },
+
+        // 0.3.0 (added at the end, so older projects and automation keep their places)
+        { "mTyp",   "Mid drive type",     0.f,    3.f,     0.f, Kind::Choice, ""   },
+        { "hTyp",   "High drive type",    0.f,    3.f,     2.f, Kind::Choice, ""   },
+        { "trans",  "Transpose",        -12.f,   12.f,     0.f, Kind::Step,   "st" },
     };
     return defs;
 }
@@ -54,6 +59,11 @@ int paramIndex (const juce::String& id)
 const juce::StringArray& cabNames()
 {
     static const juce::StringArray n { "Classic 8x10", "Vintage 4x10", "Modern 2x12", "Deep 1x15", "Guitar 4x12", "Obsidian 6x10" };
+    return n;
+}
+const juce::StringArray& driveNames()
+{
+    static const juce::StringArray n { "Tube", "Overdrive", "Grind", "Fuzz" };
     return n;
 }
 const juce::StringArray& micNames()
@@ -86,12 +96,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
             }
             case Kind::Choice:
             {
-                const auto& names = juce::String (d.id) == "mic" ? micNames() : cabNames();
+                const juce::String id (d.id);
+                const auto& names = id == "mic" ? micNames() : (id == "mTyp" || id == "hTyp") ? driveNames() : cabNames();
                 layout.add (std::make_unique<juce::AudioParameterChoice> (pid, d.name, names, (int) d.def));
                 break;
             }
             case Kind::Bool:
                 layout.add (std::make_unique<juce::AudioParameterBool> (pid, d.name, d.def > 0.5f));
+                break;
+            case Kind::Step:
+                layout.add (std::make_unique<juce::AudioParameterFloat> (pid, d.name, juce::NormalisableRange<float> (d.min, d.max, 1.f), d.def, attrs));
                 break;
         }
     }

@@ -9,7 +9,7 @@ namespace
 {
 enum P_ { P_in, P_gate, P_out, P_lCmp, P_lX, P_lLvl, P_mDrv, P_mLvl, P_hDrv, P_hX, P_hLvl,
           P_eHP, P_e250, P_e500, P_e1k, P_e1k5, P_eLP, P_irBl, P_mDist, P_irA, P_irB, P_mic, P_posX, P_posY,
-          P_on_gate, P_on_low, P_on_mid, P_on_high, P_on_eq, P_on_cab, P_COUNT };
+          P_on_gate, P_on_low, P_on_mid, P_on_high, P_on_eq, P_on_cab, P_mTyp, P_hTyp, P_trans, P_COUNT };
 } // namespace
 
 CerberusProcessor::CerberusProcessor()
@@ -47,7 +47,7 @@ void CerberusProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         engine.prepare (curSr, curBlock);
     }
     mono.setSize (1, juce::jmax (curBlock, 4096), false, true, true);
-    setLatencySamples (engine.latency());
+    setLatencySamples (engine.latencyFor (readSettings()));        // (with TRANSPOSE on, its latency too)
     needReset.store (false);
     prepared = true;
 }
@@ -63,6 +63,7 @@ Settings CerberusProcessor::readSettings() const
     s.hDrv = v (P_hDrv); s.hX = v (P_hX); s.hLvl = v (P_hLvl); s.highOn = b (P_on_high);
     s.eHP = v (P_eHP); s.e250 = v (P_e250); s.e500 = v (P_e500); s.e1k = v (P_e1k); s.e1k5 = v (P_e1k5); s.eLP = v (P_eLP);
     s.eqOn = b (P_on_eq); s.cabOn = b (P_on_cab);
+    s.mTyp = (int) std::lround (v (P_mTyp)); s.hTyp = (int) std::lround (v (P_hTyp)); s.trans = v (P_trans);
     return s;
 }
 
@@ -112,6 +113,7 @@ void CerberusProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         done += len;
     }
     for (int ch = outCh; ch < buffer.getNumChannels(); ++ch) buffer.clear (ch, 0, n);
+    if (engine.latency() != getLatencySamples()) setLatencySamples (engine.latency());   // TRANSPOSE switched on/off
 }
 
 // ------------------------------------------------------------------------- the cab

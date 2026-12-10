@@ -69,9 +69,10 @@ const FP=[
 {n:'Default',d:'Starting point',p:{},ir:[0,2]},
 {n:'Djent',d:'Tight lows, clanky top',p:{out:-1.5,in:2,gate:-55,lCmp:75,lX:150,lLvl:-10,mDrv:70,mLvl:-11,hDrv:85,hX:1300,hLvl:-9,eHP:35,e250:-2,e500:-4,e1k:1,e1k5:4,eLP:9000,irBl:30},ir:[4,0],mic:1},
 {n:'Prog',d:'Growly, polished mids',p:{out:-2,gate:-62,lCmp:60,lX:180,lLvl:-11,mDrv:55,mLvl:-10,hDrv:60,hX:1000,hLvl:-13,eHP:32,e250:-1,e500:1.5,e1k:2.5,e1k5:1.5,eLP:10000,irBl:40},ir:[2,0],mic:2},
+{n:'Grit',d:'Grindy overdrive, tight lows',p:{out:-1.5,in:1,gate:-60,lCmp:65,lX:170,lLvl:-10,mDrv:45,mLvl:-11,hDrv:75,hX:850,hLvl:-10,eHP:35,e250:-1,e500:-3,e1k:2,e1k5:3,eLP:7500,irBl:25},ir:[1,0],ty:[1,1]},
 {n:'Metal',d:'Big, dark, saturated',p:{out:-1,in:3,gate:-52,lCmp:80,lX:130,lLvl:-9,mDrv:85,mLvl:-10,hDrv:80,hX:1200,hLvl:-11,eHP:40,e250:-3,e500:-3,e1k:1,e1k5:3,eLP:8000,irBl:50},ir:[0,4]},
-{n:'Rock',d:'Warm grind, round mids',p:{out:-2,gate:-70,lCmp:45,lX:230,lLvl:-11,mDrv:40,mLvl:-12,hDrv:30,hX:900,hLvl:-16,eHP:30,e250:1,e500:2,e1k:1.5,eLP:6500},ir:[1,0]},
-{n:'Fuzz',d:'Woolly wall of fuzz',p:{out:-1.5,lCmp:55,lX:110,lLvl:-12,mDrv:95,mLvl:-9,hDrv:92,hX:1000,hLvl:-11,eHP:35,e250:1,e500:1.5,e1k:1,e1k5:-1,eLP:7000},ir:[5,0]},
+{n:'Rock',d:'Warm grind, round mids',p:{out:-2,gate:-70,lCmp:45,lX:230,lLvl:-11,mDrv:40,mLvl:-12,hDrv:30,hX:900,hLvl:-16,eHP:30,e250:1,e500:2,e1k:1.5,eLP:6500},ir:[1,0],ty:[0,1]},
+{n:'Fuzz',d:'Woolly wall of fuzz',p:{out:-1.5,lCmp:55,lX:110,lLvl:-12,mDrv:95,mLvl:-9,hDrv:92,hX:1000,hLvl:-11,eHP:35,e250:1,e500:1.5,e1k:1,e1k5:-1,eLP:7000},ir:[5,0],ty:[3,3]},
 {n:'Motown',d:'Flatwound thump, no dirt',p:{out:-1.5,lCmp:40,lX:320,lLvl:-8,eHP:30,e250:1.5,e500:-1,e1k:-3,e1k5:-4,eLP:3500},on:{gate:false,mid:false,high:false},ir:[3,0],mic:4},
 {n:'Slow clean',d:'Soft and round',p:{out:1.5,lCmp:35,lX:260,lLvl:-10,mDrv:6,mLvl:-18,hDrv:8,hX:1500,hLvl:-18,eHP:28,e250:-1,e1k:.5,e1k5:.5,eLP:6000,irBl:35},on:{gate:false},ir:[5,3],mic:4},
 {n:'Slap',d:'Scooped, snappy, bright',p:{out:3.5,gate:-66,lCmp:65,lX:160,lLvl:-11,mDrv:15,mLvl:-15,hDrv:20,hX:2000,hLvl:-10,eHP:32,e250:-2,e500:-6,e1k:-1,e1k5:3,eLP:14000},ir:[2,0],mic:3}];
@@ -83,14 +84,15 @@ const GMAJ=[100,1000].map(vl).join('');
 const GHZ=[6,0,-6,-12,-18,-24,-30,-36,-42].map(d=>'M0 '+yd(d).toFixed(1)+'H'+W).join('');
 const FL=[[20,'20 Hz'],[30,'30 Hz'],[50,'50 Hz'],[70,'70 Hz'],[100,'100 Hz'],[200,'200 Hz'],[300,'300 Hz'],[500,'500 Hz'],[700,'700 Hz'],[1000,'1 kHz'],[2000,'2 kHz'],[3000,'3 kHz'],[5000,'5 kHz'],[7000,'7 kHz']].map(a=>({x:xf(a[0]).toFixed(1),t:a[1]}));
 const STORE='cerberus.userPresets.v1';
-const SYNC_IR=['irA','irB','mic'];
+const SYNC_IR=['irA','irB','mic','mTyp','hTyp','trans'];
+const TYPES=[{n:'TUBE',d:'Warm two-stage tube preamp'},{n:'OVERDRIVE',d:'Grindy bass pedal, tight lows'},{n:'GRIND',d:'Hard-clipped clank and growl'},{n:'FUZZ',d:'Woolly, scooped wall of fuzz'}];
 const hostApi=()=>{try{const J=window.__JUCE__;return J&&J.backend?J.backend:null}catch(_){return null}};
-const fromFactory=s=>({p:Object.assign({},PD,s.p),on:Object.assign({},ON0,s.on||{}),irA:s.ir[0],irB:s.ir[1],uA:null,uB:null,mic:s.mic||0,pos:{x:.34,y:-.2}});
+const fromFactory=s=>({p:Object.assign({},PD,s.p),on:Object.assign({},ON0,s.on||{}),irA:s.ir[0],irB:s.ir[1],uA:null,uB:null,mic:s.mic||0,pos:{x:.34,y:-.2},mTyp:(s.ty||[0,2])[0],hTyp:(s.ty||[0,2])[1]});
 
 class Component extends DCLogic {
 constructor(...a){super(...a);
 let saved=[];try{const raw=localStorage.getItem(STORE);if(raw){const arr=JSON.parse(raw);if(Array.isArray(arr))saved=arr.filter(x=>x&&typeof x.n==='string'&&x.data&&x.data.p&&x.data.on).map(x=>({n:x.n.slice(0,40),data:Object.assign({},x.data,{p:Object.assign({},PD,x.data.p),on:Object.assign({},ON0,x.data.on)})}))}}catch(_){}
-this.state={p:Object.assign({},PD),on:Object.assign({},ON0),irA:0,irB:2,uA:null,uB:null,mic:0,pos:{x:.34,y:-.2},page:'tone',an:true,app:false,cur:{k:'f',i:0},user:saved,dirty:false,menu:false,more:false,saved:false,eqLast:null,naming:false,renaming:false,nameVal:'',confirmDel:false,toast:'',t:0};
+this.state={p:Object.assign({},PD),on:Object.assign({},ON0),irA:0,irB:2,uA:null,uB:null,mic:0,pos:{x:.34,y:-.2},mTyp:0,hTyp:2,trans:0,tyMenu:null,page:'tone',an:true,app:false,cur:{k:'f',i:0},user:saved,dirty:false,menu:false,more:false,saved:false,eqLast:null,naming:false,renaming:false,nameVal:'',confirmDel:false,toast:'',t:0};
 this.h={};this.sig='';this.cache=null;this.acc='#a39cb0';
 this.host=hostApi();this.live=null;this.synced={};this.syncedU={A:null,B:null};this.syncedUi='';this.ready=false;
 this.onMic=e=>{if(e.button>0)return;e.preventDefault();const el=e.currentTarget;try{el.focus()}catch(_){}const mv=ev=>this.micSet(ev,el);mv(e);const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up)};addEventListener('pointermove',mv);addEventListener('pointerup',up)};
@@ -98,8 +100,8 @@ this.onMicKey=e=>{const K={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],Arro
 this.centerMic=()=>this.setState({pos:{x:0,y:0},dirty:true});
 this.micPrev=()=>this.setState(st=>({mic:(st.mic+MICS.length-1)%MICS.length,dirty:true}));
 this.micNext=()=>this.setState(st=>({mic:(st.mic+1)%MICS.length,dirty:true}));
-this.toggleMenu=()=>this.setState(st=>({menu:!st.menu,more:false}));
-this.toggleMore=()=>this.setState(st=>({more:!st.more,menu:false}));
+this.toggleMenu=()=>this.setState(st=>({menu:!st.menu,more:false,tyMenu:null}));
+this.toggleMore=()=>this.setState(st=>({more:!st.more,menu:false,tyMenu:null}));
 this.flipAn=()=>this.setState(st=>({an:!st.an}));
 this.prevP=()=>this.stepP(-1);
 this.nextP=()=>this.stepP(1);
@@ -118,7 +120,7 @@ if(s.renaming&&s.cur.k==='u'&&s.user[s.cur.i]){i=s.cur.i;u=s.user.map((x,j)=>j==
 else{const item={n,data:this.snap()},ex=s.user.findIndex(x=>x.n===n);if(ex>=0){u=s.user.map((x,j)=>j===ex?item:x);i=ex}else{u=s.user.concat([item]);i=u.length-1}}
 this.persist(u);this.setState({user:u,cur:{k:'u',i},naming:false,renaming:false,dirty:s.renaming?s.dirty:false})};
 this.nameRef=el=>{if(el&&!this._nf){this._nf=true;try{el.focus();el.select()}catch(_){}}};
-this.closeMenus=()=>this.setState({menu:false,more:false});
+this.closeMenus=()=>this.setState({menu:false,more:false,tyMenu:null});
 }
 componentDidMount(){
 if(this.host){const H=this.host;this.calls=new Map();this.nid=1;
@@ -137,7 +139,7 @@ call(cmd,...args){return new Promise(res=>{if(!this.host){res(null);return}const
 libIR(sl,n){this.call('libIR',sl,n).then(r=>{if(this.syncedU[sl]!==n)return;if(r&&r.ok){this.setState({['u'+sl]:{n:r.name,m:r.meta}});return}
 this.syncedU[sl]=null;this.send('clearIR',sl);this.setState({['u'+sl]:null});this.flash('IR '+sl+': '+((r&&r.error)||'"'+n+'" could not be loaded')+'. Playing the built-in cab.')})}
 send(cmd,...args){if(!this.host)return;try{this.host.emitEvent('__juce__invoke',{name:'cerberusCall',params:[cmd,...args],resultId:0})}catch(_){}}
-flat(s){const o={};for(const id in P)o[id]=s.p[id];for(const k in ON0)o['on_'+k]=s.on[k]?1:0;o.irA=s.irA;o.irB=s.irB;o.mic=s.mic;o.posX=s.pos.x;o.posY=s.pos.y;return o}
+flat(s){const o={};for(const id in P)o[id]=s.p[id];for(const k in ON0)o['on_'+k]=s.on[k]?1:0;o.irA=s.irA;o.irB=s.irB;o.mic=s.mic;o.posX=s.pos.x;o.posY=s.pos.y;o.mTyp=s.mTyp;o.hTyp=s.hTyp;o.trans=s.trans;return o}
 fromHost(m){if(!m)return;
 if(m.state){const st=m.state;let ui=null;try{ui=st.ui?JSON.parse(st.ui):null}catch(_){}
 const patch={app:!!st.app,uA:st.uA||null,uB:st.uB||null};this.syncedU={A:st.uA?st.uA.n:null,B:st.uB?st.uB.n:null};
@@ -159,9 +161,9 @@ flash(msg){clearTimeout(this.tt);this.setState({toast:msg});this.tt=setTimeout((
 curName(){const s=this.state,cu=s.cur;return cu.k==='f'?FP[cu.i].n:(s.user[cu.i]?s.user[cu.i].n:'Default')}
 c(key,fn){return this.h[key]||(this.h[key]=fn)}
 persist(u){try{localStorage.setItem(STORE,JSON.stringify(u))}catch(_){}}
-snap(){const s=this.state;return {p:Object.assign({},s.p),on:Object.assign({},s.on),irA:s.irA,irB:s.irB,uA:s.uA,uB:s.uB,mic:s.mic,pos:Object.assign({},s.pos)}}
+snap(){const s=this.state;return {p:Object.assign({},s.p),on:Object.assign({},s.on),irA:s.irA,irB:s.irB,uA:s.uA,uB:s.uB,mic:s.mic,pos:Object.assign({},s.pos),mTyp:s.mTyp,hTyp:s.hTyp}}
 load(k,i){const d=k==='f'?fromFactory(FP[i]):this.state.user[i].data;if(!d)return;
-clearTimeout(this.cd);this.setState({on:Object.assign({},d.on),irA:d.irA,irB:d.irB,uA:d.uA,uB:d.uB,mic:d.mic,pos:Object.assign({},d.pos),cur:{k,i},dirty:false,menu:false,more:false,naming:false,renaming:false,confirmDel:false});this.tween(d.p)}
+clearTimeout(this.cd);this.setState({on:Object.assign({},d.on),irA:d.irA,irB:d.irB,uA:d.uA,uB:d.uB,mic:d.mic,pos:Object.assign({},d.pos),mTyp:d.mTyp==null?0:d.mTyp,hTyp:d.hTyp==null?2:d.hTyp,tyMenu:null,cur:{k,i},dirty:false,menu:false,more:false,naming:false,renaming:false,confirmDel:false});this.tween(d.p)}
 stepP(dir){const s=this.state,list=FP.map((x,i)=>['f',i]).concat(s.user.map((x,i)=>['u',i]));let j=list.findIndex(a=>a[0]===s.cur.k&&a[1]===s.cur.i);j=((j<0?0:j)+dir+list.length)%list.length;this.load(list[j][0],list[j][1])}
 tween(tp){cancelAnimationFrame(this.raf);const fp=Object.assign({},this.state.p),t0=performance.now(),D=360;
 const step=()=>{const k=Math.min(1,(performance.now()-t0)/D),e=1-Math.pow(1-k,3),p={};
@@ -225,6 +227,20 @@ hk(id){return this.c('q'+id,e=>{const K={ArrowLeft:[-1,0],ArrowRight:[1,0],Arrow
 if(id==='L')this.setP2({lX:cl(p.lX*fk,60,Math.min(500,p.hX/1.5)),lLvl:cl(p.lLvl+dg,-36,6)});
 else if(id==='H')this.setP2({hX:cl(p.hX*fk,Math.max(300,p.lX*1.5),4000),hLvl:cl(p.hLvl+dg,-36,6)});
 else this.setP2({lX:cl(p.lX*fk,60,500),hX:cl(p.hX*fk,300,4000),mLvl:cl(p.mLvl+dg,-36,6)})})}
+setTrans(v){v=cl(Math.round(v),-12,12);if(v!==this.state.trans)this.setState({trans:v})}
+wheel(){const s=this.state,v=s.trans|0,acc=this.acc||'#a39cb0',sp=Math.PI/12,ph=((v*Math.PI/36)%sp+sp)%sp,ridges=[];
+for(let i=-6;i<=6;i++){const th=ph+i*sp;if(Math.abs(th)>Math.PI/2*.96)continue;const y=28+24*Math.sin(th),c=Math.cos(th);
+ridges.push({d:'M10.5 '+y.toFixed(2)+' H33.5',o:(.25+.75*c).toFixed(2),h:'M10.5 '+(y+1.2*c).toFixed(2)+' H33.5',ho:(.4*c*c).toFixed(2)})}
+const NN=['E','F','F#','G','G#','A','A#','B','C','C#','D','D#'],a=Math.abs(v);
+return {now:String(v),aria:v===0?'off':(v>0?'up ':'down ')+a+(a===1?' semitone':' semitones'),
+tip:'Transpose'+(v?' (your E string sounds as '+NN[((v%12)+12)%12]+')':'')+'. Drag up or down, scroll, or use the arrow keys; double-click resets.',
+ridges,mark:v?acc:'#5d5a66',fg:v?'#ece9f2':'#a9a5b3',val:v===0?'0 st':(v>0?'+':'\u2212')+a+' st',
+down:this.c('twd',e=>{if(e.button>0)return;e.preventDefault();const el=e.currentTarget;try{el.focus()}catch(_){}let accY=0,ly=e.clientY;
+const mv=ev=>{accY+=ly-ev.clientY;ly=ev.clientY;const n=Math.trunc(accY/14);if(n){accY-=n*14;this.setTrans(this.state.trans+n)}};
+const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up)};addEventListener('pointermove',mv);addEventListener('pointerup',up)}),
+key:this.c('twk',e=>{const d={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];if(e.key==='Home'||e.key==='0'){e.preventDefault();this.setTrans(0);return}if(!d)return;e.preventDefault();this.setTrans(this.state.trans+d)}),
+wheel:this.c('tww',e=>{try{e.preventDefault()}catch(_){}this.twAcc=(this.twAcc||0)+e.deltaY;const n=Math.trunc(this.twAcc/100);if(n){this.twAcc-=n*100;this.setTrans(this.state.trans-n)}}),
+reset:this.c('twr',()=>this.setTrans(0))}}
 hb(id){return this.c('b'+id,()=>{if(id==='L')this.setP2({lX:PD.lX,lLvl:PD.lLvl});else if(id==='H')this.setP2({hX:PD.hX,hLvl:PD.hLvl});else this.setP2({mLvl:PD.mLvl})})}
 renderVals(){
 const s=this.state,p=s.p,on=s.on,acc=this.props.accent??'#a39cb0',t=s.t||0,LV=this.live;this.acc=acc;
@@ -239,7 +255,12 @@ const fm=Math.sqrt(p.lX*p.hX);
 const handles=isTone?[['L',p.lX,p.lLvl,on.low,'Low band'],['M',fm,p.mLvl,on.mid,'Mid band'],['H',p.hX,p.hLvl,on.high,'High band']].map(a=>({t:a[0],x:xf(a[1]).toFixed(1),y:yd(a[2]+12).toFixed(1),bg:a[3]?acc:'#4a4952',aria:a[4]+' handle. Drag sideways to move the crossover, up or down for the level. Double-click resets.',down:this.hd(a[0]),key:this.hk(a[0]),dbl:this.hb(a[0])})):[];
 const gr=LV?cl(+LV.gr||0,0,1):(on.low?(p.lCmp/100)*(1+env/20):0);
 const cmp=Object.assign(this.kn('lCmp',on.low?1:.4),{led:true,ledC:on.low?'rgba(236,233,242,'+(.2+.8*gr).toFixed(2)+')':'#3a3940'});
-const mod=(key,name,w,knobs)=>({name,w,t:this.tg(key,name+' on/off'),knobs});
+const mod=(key,name,w,knobs,tyKey)=>{const m={name,w,t:this.tg(key,name+' on/off'),knobs,hasTy:!!tyKey,ty:{}};
+if(tyKey){const cur=s[tyKey],open=s.tyMenu===tyKey,band=key==='mid'?'Mid':'High';
+m.ty={name:TYPES[cur].n,open,openS:String(open),aria:band+' drive type: '+TYPES[cur].n.toLowerCase(),tip:TYPES[cur].d,listAria:band+' drive types',
+bd:open?'#6d6a76':'#3a3940',fg:on[key]?'#ece9f2':'#8d8996',toggle:this.c('tyo'+tyKey,()=>this.setState(st=>({tyMenu:st.tyMenu===tyKey?null:tyKey,menu:false,more:false}))),
+items:TYPES.map((t,i)=>({n:t.n,d:t.d,sel:String(cur===i),bg:cur===i?'#323138':'transparent',pick:this.c('ty'+tyKey+i,()=>this.setState({[tyKey]:i,tyMenu:null,dirty:true}))}))}}
+return m};
 const cu=s.cur,curName=this.curName(),isUser=cu.k==='u';
 const bl=p.irBl,mr=Math.min(1,Math.hypot(s.pos.x,s.pos.y)),mt=MICS[s.mic];
 const mx=180+s.pos.x*134,my=180+s.pos.y*134,cond=mt.k===1,rib=mt.k===2,grR=cond?15.5:12.5;
@@ -265,7 +286,7 @@ prevP:this.prevP,nextP:this.nextP,
 del:this.del,delOff:!isUser,delFg:!isUser?'#5d5a66':s.confirmDel?'#ff8f80':'#ece9f2',delTxt:s.confirmDel?'CONFIRM DELETE':'DELETE',delTip:isUser?'Delete this preset':'Factory presets can’t be deleted',
 save:this.save,saveOff:!s.dirty,saveFg:s.dirty?'#ece9f2':'#5d5a66',saveTxt:s.saved?'SAVED':'SAVE',saveTip:isUser?'Save changes to this preset':'Save your changes as a new preset',
 saveAs:this.saveAs,toggleMore:this.toggleMore,more:s.more,moreS:String(s.more),initP:this.initP,rename:this.rename,isUser,
-hdrZ:s.menu||s.more?12:6,anyMenu:s.menu||s.more,closeMenus:this.closeMenus,
+hdrZ:s.menu||s.more?12:6,anyMenu:s.menu||s.more||!!s.tyMenu,closeMenus:this.closeMenus,tw:this.wheel(),
 naming:s.naming,notNaming:!s.naming,nameVal:s.nameVal,onName:this.onName,nameKey:this.nameKey,commitName:this.commitName,cancelName:this.cancelName,nameRef:this.nameRef,
 toggleMenu:this.toggleMenu,menu:s.menu,menuS:String(s.menu),presetName:curName+(s.dirty?' *':''),
 factory:FP.map((x,i)=>{const sel=cu.k==='f'&&cu.i===i;return {n:x.n,d:x.d,sel:String(sel),bg:sel?'#323138':'transparent',pick:this.c('lf'+i,()=>this.load('f',i))}}),
@@ -277,7 +298,7 @@ gridMinor:GMIN,gridMajor:GMAJ,gridH:GHZ,anFill,
 bLow:isTone?this.line(C.lo):'',bMid:isTone?this.line(C.mi):'',bHigh:isTone?this.line(C.hi):'',bSum:isTone?this.line(C.sum):'',
 oL:on.low?1:.3,oM:on.mid?1:.3,oH:on.high?1:.3,
 fLabels:FL,handles,
-mods:[mod('low','LOW COMPRESSION',330,[cmp,this.kn('lX',on.low?1:.4),this.kn('lLvl',on.low?1:.4)]),mod('mid','MID DISTORTION',225,[this.kn('mDrv',on.mid?1:.4),this.kn('mLvl',on.mid?1:.4)]),mod('high','HIGH DISTORTION',330,[this.kn('hDrv',on.high?1:.4),this.kn('hX',on.high?1:.4),this.kn('hLvl',on.high?1:.4)])],
+mods:[mod('low','LOW COMPRESSION',330,[cmp,this.kn('lX',on.low?1:.4),this.kn('lLvl',on.low?1:.4)]),mod('mid','MID',225,[this.kn('mDrv',on.mid?1:.4),this.kn('mLvl',on.mid?1:.4)],'mTyp'),mod('high','HIGH',330,[this.kn('hDrv',on.high?1:.4),this.kn('hX',on.high?1:.4),this.kn('hLvl',on.high?1:.4)],'hTyp')],
 eqT:this.tg('eq','Equalizer on/off'),eqOp:on.eq?1:.4,
 eqRead:el?(s.eqLast==='eHP'?'HIGH PASS  ':s.eqLast==='eLP'?'LOW PASS  ':el.l.replace('EQ ','')+'  ')+this.fmt(el,p[s.eqLast]):'',
 eqS:EQIDS.map(id=>{const d=this.spec(id),n=cl(this.norm(d,p[id]),0,1),txt=d.l+' '+this.fmt(d,p[id]);return {aria:txt,tip:txt,down:this.dn(id),key:this.ky(id),reset:this.rs(id),ty:((1-n)*84).toFixed(1)}}),
@@ -316,6 +337,19 @@ ${(k.tog)?html`<button type="button" role="switch" aria-checked=${k.t.onS} aria-
 <div style="font-size: 11.5px; font-weight: 500; color: #ece9f2; font-variant-numeric: tabular-nums; opacity: ${k.op}">${k.val}</div>
 </div>
 `)}
+<div style="width: 84px; display: flex; flex-direction: column; align-items: center; gap: 4px">
+<div style="height: 16px; display: flex; align-items: center; font-size: 11px; font-weight: 600; letter-spacing: .08em; color: #d6d2de"><span>TRANSPOSE</span></div>
+<button type="button" role="slider" aria-label="Transpose" aria-valuemin="-12" aria-valuemax="12" aria-valuenow=${V.tw.now} aria-valuetext=${V.tw.aria} title=${V.tw.tip} onPointerDown=${V.tw.down} onKeyDown=${V.tw.key} onWheel=${V.tw.wheel} onDblClick=${V.tw.reset} style="width: 44px; height: 56px; padding: 0; border: none; background: transparent; cursor: ns-resize; touch-action: none; border-radius: 6px"><svg width="44" height="56" viewBox="0 0 44 56" aria-hidden="true" style="display: block; pointer-events: none">
+<defs><linearGradient id="twBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#141317"></stop><stop offset="0.22" stop-color="#3a3840"></stop><stop offset="0.5" stop-color="#5b5864"></stop><stop offset="0.78" stop-color="#3a3840"></stop><stop offset="1" stop-color="#141317"></stop></linearGradient>
+<linearGradient id="twSide" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".35"></stop><stop offset=".25" stop-color="#000" stop-opacity="0"></stop><stop offset=".75" stop-color="#000" stop-opacity="0"></stop><stop offset="1" stop-color="#000" stop-opacity=".35"></stop></linearGradient></defs>
+<rect x="7" y="0.5" width="30" height="55" rx="6" fill="#0f0e12" stroke="#2c2b31"></rect>
+<rect x="10" y="3" width="24" height="50" rx="4" fill="url(#twBody)"></rect>
+${(V.tw.ridges||[]).map((r)=>html`<path d=${r.d} stroke="#121115" stroke-opacity=${r.o} stroke-width="1.6" fill="none"></path><path d=${r.h} stroke="#a6a2b0" stroke-opacity=${r.ho} stroke-width="0.8" fill="none"></path>`)}
+<rect x="10" y="3" width="24" height="50" rx="4" fill="url(#twSide)"></rect>
+<path d="M2 24 L6 28 L2 32 Z" fill=${V.tw.mark}></path><path d="M42 24 L38 28 L42 32 Z" fill=${V.tw.mark}></path>
+</svg></button>
+<div style="font-size: 11.5px; font-weight: 500; color: ${V.tw.fg}; font-variant-numeric: tabular-nums">${V.tw.val}</div>
+</div>
 </div>
 <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; position: relative; padding: 0 20px">
 <div style="height: 22px; display: flex; align-items: center; gap: 4px">
@@ -498,8 +532,17 @@ ${(V.micDots||[]).map((md)=>html`<button type="button" aria-label=${md.aria} ari
 <div style="flex: 1; min-height: 0; display: flex; background: #1a191d; border-top: 1px solid #2a2930">
 ${(V.mods||[]).map((m)=>html`
 <section aria-label=${m.name} style="width: ${m.w}px; flex-shrink: 0; border-right: 1px solid #2a2930; padding: 14px 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px">
-<div style="display: flex; align-items: center; justify-content: space-between">
-<h2 style="margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: #e6e3eb">${m.name}</h2>
+<div style="height: 22px; display: flex; align-items: center; justify-content: space-between; gap: 8px; position: relative">
+<h2 style="margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: #e6e3eb; flex-shrink: 0">${m.name}</h2>
+${(m.hasTy)?html`
+<button type="button" aria-haspopup="listbox" aria-expanded=${m.ty.openS} aria-label=${m.ty.aria} title=${m.ty.tip} onClick=${m.ty.toggle} style="height: 22px; padding: 0 8px 0 9px; border: 1px solid ${m.ty.bd}; border-radius: 5px; background: #232227; color: ${m.ty.fg}; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; cursor: pointer; display: flex; align-items: center; gap: 6px; flex-shrink: 0">${m.ty.name}<svg width="8" height="5" viewBox="0 0 8 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1 L4 4 L7 1"></path></svg></button>
+${(m.ty.open)?html`
+<div role="listbox" aria-label=${m.ty.listAria} style="position: absolute; left: 0; bottom: 28px; width: 236px; background: #232227; border: 1px solid #36353c; border-radius: 8px; padding: 6px; box-shadow: 0 -12px 36px rgba(0,0,0,.6); display: flex; flex-direction: column; gap: 2px; z-index: 30">
+${(m.ty.items||[]).map((it)=>html`<button type="button" role="option" aria-selected=${it.sel} onClick=${it.pick} style="display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: ${it.bg}; border: none; border-radius: 5px; padding: 7px 10px; cursor: pointer; text-align: left"><span style="font-size: 11px; font-weight: 700; letter-spacing: .08em; color: #ece9f2">${it.n}</span><span style="font-size: 11.5px; color: #a9a5b3">${it.d}</span></button>`)}
+</div>
+`:null}
+`:null}
+<span style="flex: 1"></span>
 <button type="button" role="switch" aria-checked=${m.t.onS} aria-label=${m.t.aria} onClick=${m.t.flip} style="width: 28px; height: 15px; border-radius: 8px; border: 1px solid ${m.t.bd}; background: ${m.t.bg}; position: relative; padding: 0; cursor: pointer; flex-shrink: 0; box-sizing: border-box"><span style="position: absolute; top: 2px; left: ${m.t.x}px; width: 9px; height: 9px; border-radius: 5px; background: ${m.t.dot}"></span></button>
 </div>
 <div style="display: flex; justify-content: space-around; align-items: flex-start">
@@ -515,7 +558,7 @@ ${(k.led)?html`<span aria-hidden="true" style="position: absolute; left: 72px; t
 </section>
 `)}
 <section aria-label="Equalizer" style="flex: 1; min-width: 0; padding: 14px 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px">
-<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<div style="height: 22px; display: flex; align-items: center; justify-content: space-between; gap: 8px">
 <h2 style="margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: #e6e3eb">EQUALIZER</h2>
 <span class="ell" style="flex: 1; min-width: 0; text-align: right; font-size: 11px; color: #a9a5b3; font-variant-numeric: tabular-nums">${V.eqRead}</span>
 <button type="button" role="switch" aria-checked=${V.eqT.onS} aria-label=${V.eqT.aria} onClick=${V.eqT.flip} style="width: 28px; height: 15px; border-radius: 8px; border: 1px solid ${V.eqT.bd}; background: ${V.eqT.bg}; position: relative; padding: 0; cursor: pointer; flex-shrink: 0; box-sizing: border-box"><span style="position: absolute; top: 2px; left: ${V.eqT.x}px; width: 9px; height: 9px; border-radius: 5px; background: ${V.eqT.dot}"></span></button>

@@ -250,6 +250,59 @@ std::vector<float> makeNote (double rate, double seconds, bool pluck)
     for (auto& v : x) v *= 0.251f / pk;
     return x;
 }
+/** Magnitude of y at frequency f (Hann window, direct DFT). */
+double magAt (const float* y, int n, double sr, double f)
+{
+    double re = 0, im = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        const double w = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / (n - 1)), ph = juce::MathConstants<double>::twoPi * f * i / sr;
+        re += y[i] * w * std::cos (ph); im -= y[i] * w * std::sin (ph);
+    }
+    return std::sqrt (re * re + im * im);
+}
+/** How far (cents) the note in y is from f0: the pitch whose first 4 harmonics are strongest, +-50 c. */
+double centsOff (const float* y, int n, double sr, double f0)
+{
+    double best = -1, bc = 0;
+    for (int c = -50; c <= 50; ++c)
+    {
+        const double f = f0 * std::pow (2.0, c / 1200.0);
+        double sum = 0; for (int k = 1; k <= 4; ++k) sum += magAt (y, n, sr, f * k) / k;
+        if (sum > best) { best = sum; bc = c; }
+    }
+    return bc;
+}
+/** Where an attack starts: the first sample whose curvature reaches 30% of the largest in [from, from+len). */
+int attackAt (const std::vector<float>& y, int from, int len)
+{
+    float pk = 0;
+    for (int i = std::max (2, from); i < std::min ((int) y.size(), from + len); ++i) pk = std::max (pk, std::abs (y[(size_t) i] - 2 * y[(size_t) i - 1] + y[(size_t) i - 2]));
+    for (int i = std::max (2, from); i < std::min ((int) y.size(), from + len); ++i) if (std::abs (y[(size_t) i] - 2 * y[(size_t) i - 1] + y[(size_t) i - 2]) > 0.3f * pk) return i;
+    return -1;
+}
+/** A bass line of plucked notes (random-phase harmonics, a pick click at each attack); onsets returned. */
+std::vector<float> pluckLine (double rate, const std::vector<double>& f0, const std::vector<double>& len, std::vector<int>& onsets)
+{
+    juce::Random rng (11);
+    std::vector<double> ph (300); for (auto& v : ph) v = rng.nextDouble() * juce::MathConstants<double>::twoPi;
+    std::vector<float> x ((size_t) (rate * 0.3), 0.f);
+    for (size_t q = 0; q < f0.size(); ++q)
+    {
+        onsets.push_back ((int) x.size());
+        const int n = (int) (len[q] * rate);
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = i / rate; double v = 0;
+            for (int k = 1; k * f0[q] < 6000; ++k) v += std::sin (juce::MathConstants<double>::twoPi * k * f0[q] * t + ph[(size_t) k]) / k * std::exp (-t * (1.5 + 0.4 * k));
+            v *= std::min (1.0, t / 0.0015) * std::min (1.0, (n - i) / (0.004 * rate));
+            if (i < (int) (0.003 * rate)) v += 0.15 * (rng.nextDouble() - 0.5) * (1.0 - i / (0.003 * rate));
+            x.push_back ((float) (0.25 * v));
+        }
+    }
+    x.resize (x.size() + (size_t) rate, 0.f);
+    return x;
+}
 } // namespace
 
 int main (int argc, char** argv)
@@ -323,6 +376,7 @@ int main (int argc, char** argv)
             if (auto* o = pr["p"].getDynamicObject()) for (auto& nv : o->getProperties()) setParam (p, nv.name.toString(), (float) (double) nv.value);
             if (auto* o = pr["on"].getDynamicObject()) for (auto& nv : o->getProperties()) setParam (p, "on_" + nv.name.toString(), (bool) nv.value ? 1.f : 0.f);
             if (auto* ir = pr["ir"].getArray(); ir != nullptr && ir->size() == 2) { setParam (p, "irA", (float) (int) (*ir)[0]); setParam (p, "irB", (float) (int) (*ir)[1]); }
+            if (auto* ty = pr["ty"].getArray(); ty != nullptr && ty->size() == 2) { setParam (p, "mTyp", (float) (int) (*ty)[0]); setParam (p, "hTyp", (float) (int) (*ty)[1]); }
             setParam (p, "mic", (float) (int) pr.getProperty ("mic", 0));
             y = render (p, bass.x, block); st = statsOf (y, bass, sr);
             const auto name = pr["n"].toString();
@@ -788,6 +842,154 @@ int main (int argc, char** argv)
         const double after = rmsDb (y.data(), (int) y.size());
         check (after < -120.0 && p.getTailLengthSeconds() > 0.08, "host reset: silence at once (" + db1 (after) + "), tail "
                + juce::String (p.getTailLengthSeconds(), 2) + " s");
+    }
+
+    // =====================================================================================================
+    //  DRIVE TYPES (0.3.0): Tube, Overdrive, Grind, Fuzz on both bands
+    // =====================================================================================================
+    line ("---- drive types");
+    {
+        const char* typeNames[] = { "Tube", "Overdrive", "Grind", "Fuzz" };
+        for (int band = 0; band < 2; ++band)
+            for (int t = 0; t < 4; ++t)
+            {
+                const char* drvId = band == 0 ? "mDrv" : "hDrv";
+                const char* typId = band == 0 ? "mTyp" : "hTyp";
+                const double hz = band == 0 ? 392.0 : 1318.5; const float amp = band == 0 ? 0.045f : 0.02f;
+                std::vector<float> tone ((size_t) (sr * 2.0));
+                for (size_t i = 0; i < tone.size(); ++i) tone[i] = amp * (float) std::sin (juce::MathConstants<double>::twoPi * hz * (double) i / sr);
+                double lo = 1e9, hi = -1e9, prev = -1e9, first = 0, last = 0; bool rising = true; juce::String row;
+                for (float d : { 0.f, 25.f, 50.f, 75.f, 100.f })
+                {
+                    setDefaults (p); setParam (p, typId, (float) t); setParam (p, drvId, d);
+                    y = render (p, bass.x, block);
+                    const double l = rmsDb (y.data(), bass.notesEnd);
+                    for (auto off : { "on_gate", "on_eq", "on_cab" }) setParam (p, off, 0.f);
+                    const double thd = thdDb (render (p, tone, block), sr, hz);
+                    lo = std::min (lo, l); hi = std::max (hi, l);
+                    if (thd < prev - 0.1) rising = false;
+                    prev = thd; if (d == 0.f) first = thd; else last = thd;
+                    row << juce::String (d, 0) << "%: " << juce::String (l, 1) << "/" << juce::String (thd, 0) << "  ";
+                }
+                // full drive: no aliasing, no DC
+                setDefaults (p); setParam (p, typId, (float) t); setParam (p, drvId, 100.f);
+                for (auto off : { "on_gate", "on_eq", "on_cab" }) setParam (p, off, 0.f);
+                if (band == 0) { setParam (p, "lX", 100.f); setParam (p, "hX", 4000.f); } else { setParam (p, "lX", 60.f); setParam (p, "hX", 300.f); }
+                std::vector<float> at ((size_t) (sr * 2.0));
+                const double ahz = band == 0 ? 1245.0 : 2637.0;
+                for (size_t i = 0; i < at.size(); ++i) at[i] = 0.25f * (float) std::sin (juce::MathConstants<double>::twoPi * ahz * (double) i / sr);
+                const double alias = inharmonicDb (render (p, at, block), sr, ahz);
+                setDefaults (p); setParam (p, typId, (float) t); setParam (p, drvId, 100.f);
+                for (auto off : { "on_eq", "on_cab" }) setParam (p, off, 0.f);
+                const auto yd = render (p, note, block);
+                double mean = 0; const int a0 = (int) (sr * 0.5), a1 = (int) (sr * 3.0);
+                for (int i = a0; i < a1; ++i) mean += yd[(size_t) i];
+                mean /= (a1 - a0);
+                const double dc = 20.0 * std::log10 (std::abs (mean) + 1e-12) - rmsDb (yd.data() + a0, a1 - a0);
+                line ("      " + juce::String (band == 0 ? "MID " : "HIGH ") + typeNames[t] + ":  " + row + " (dB / THD)");
+                check (hi - lo < 4.0 && rising && last > first + 15.0 && alias < -60.0 && dc < -40.0,
+                       juce::String (band == 0 ? "MID " : "HIGH ") + typeNames[t] + ": loudness within " + db1 (hi - lo) + ", distortion "
+                       + db1 (first) + " -> " + db1 (last) + ", aliasing " + db1 (alias) + ", DC " + db1 (dc));
+            }
+        // switching TYPE while a note rings: no click
+        int clicky = 0; double worst = -99;
+        for (auto [id, a, b] : { std::tuple<const char*, float, float> { "mTyp", 0, 1 }, { "mTyp", 0, 3 }, { "hTyp", 2, 1 }, { "hTyp", 2, 3 }, { "hTyp", 2, 0 } })
+        {
+            setDefaults (p); setParam (p, "mDrv", 70.f); setParam (p, "hDrv", 70.f); setParam (p, id, a); p.prepareToPlay (sr, block);
+            const auto yy = play (p, note, { { (int) sr, id, b }, { (int) (sr * 2), id, a } }, block);
+            const double before = d2max (yy, 0.5, 0.97, sr), trans = d2max (yy, 0.99, 1.3, sr), after = d2max (yy, 1.35, 1.95, sr);
+            const double trans2 = d2max (yy, 1.99, 2.3, sr), after2 = d2max (yy, 2.35, 3.15, sr);
+            const double c = 20.0 * std::log10 (std::max (trans / std::max (before, after), trans2 / std::max (after, after2)));
+            worst = std::max (worst, c); if (c > 4.0) ++clicky;
+        }
+        check (clicky == 0, "switching drive TYPE while playing: no clicks (worst " + juce::String (worst, 1) + " dB)");
+    }
+
+    // =====================================================================================================
+    //  TRANSPOSE (0.3.0)
+    // =====================================================================================================
+    line ("---- transpose");
+    {
+        const std::vector<double> f0s { 41.2, 55.0, 73.4, 98.0, 61.7, 46.2 }, lens { 0.9, 0.55, 0.6, 0.45, 0.7, 0.8 };
+        std::vector<int> onsets;
+        const auto line6 = pluckLine (sr, f0s, lens, onsets);
+        juce::String row; bool pitchOk = true, timeOk = true; double worstC = 0, worstT = 0;
+        for (int st : { -12, -7, -5, -2, -1, 1, 3, 7, 12 })
+        {
+            setDefaults (p);
+            for (auto id : { "on_gate", "on_low", "on_mid", "on_high", "on_eq", "on_cab" }) setParam (p, id, 0.f);
+            setParam (p, "trans", (float) st);
+            p.prepareToPlay (sr, block);
+            const auto yy = play (p, line6, {}, block);
+            const int L = p.getLatencySamples();
+            const double r = std::pow (2.0, st / 12.0);
+            double cw = 0, tw = 0;
+            for (size_t q = 0; q < onsets.size(); ++q)
+            {
+                const int a = onsets[q] + L + (int) (0.12 * sr);
+                cw = std::max (cw, std::abs (centsOff (yy.data() + a, (int) (0.3 * sr), sr, f0s[q] * r)));
+                const int ai = attackAt (line6, onsets[q] - 240, 480), ao = attackAt (yy, onsets[q] + L - 480, 960);
+                tw = std::max (tw, std::abs ((double) (ao - ai - L)) / sr * 1000.0);
+            }
+            worstC = std::max (worstC, cw); worstT = std::max (worstT, tw);
+            pitchOk = pitchOk && cw <= 5.0; timeOk = timeOk && tw <= 1.0;          // (5 cents: far below what anyone hears)
+            row << (st > 0 ? "+" : "") << st << ": " << juce::String (cw, 0) << " c, " << juce::String (tw, 2) << " ms, lat "
+                << juce::String (1000.0 * (L - 65) / sr, 1) << " ms   ";
+        }
+        line ("      " + row);
+        check (pitchOk, "TRANSPOSE -12..+12: every note in tune (worst " + juce::String (worstC, 0) + " cents)");
+        check (timeOk, "TRANSPOSE: every pick attack exactly the reported latency late (worst " + juce::String (worstT, 2) + " ms off)");
+
+        // only the shifted notes come out: nothing above their own spectrum (splices would put it there)
+        {
+            setDefaults (p);
+            for (auto id : { "on_gate", "on_low", "on_mid", "on_high", "on_eq", "on_cab" }) setParam (p, id, 0.f);
+            setParam (p, "trans", -5.f); p.prepareToPlay (sr, block);
+            const auto yy = play (p, line6, {}, block);
+            juce::dsp::IIR::Filter<float> h1, h2;
+            const auto c = juce::dsp::IIR::Coefficients<float>::makeHighPass (sr, 6000.0 * std::pow (2.0, -5 / 12.0) * 1.15);
+            h1.coefficients = c; h2.coefficients = c;
+            std::vector<float> hp (yy.size()); for (size_t i = 0; i < yy.size(); ++i) hp[i] = h2.processSample (h1.processSample (yy[i]));
+            double worstDb = -200;
+            const int L = p.getLatencySamples();
+            for (size_t q = 0; q < onsets.size(); ++q)
+            {
+                const int a = onsets[q] + L + (int) (0.1 * sr), b = onsets[q] + L + (int) ((lens[q] - 0.06) * sr);
+                const double sig = rmsDb (yy.data() + a, b - a);
+                for (int i = a; i + 96 < b; i += 96) worstDb = std::max (worstDb, rmsDb (hp.data() + i, 96) - sig);
+            }
+            check (worstDb < -40.0, "TRANSPOSE -5: splices leave nothing above the notes (worst 2 ms: " + db1 (worstDb) + " re the note)");
+        }
+
+        // switched on and off while playing: latency reported each way, no click (it fades)
+        {
+            setDefaults (p); p.prepareToPlay (sr, block);
+            const int l0 = p.getLatencySamples();
+            auto yy = play (p, note, { { (int) sr, "trans", -5.f } }, block);
+            const int l1 = p.getLatencySamples();
+            const double c1 = 20.0 * std::log10 (d2max (yy, 0.99, 1.1, sr) / std::max (d2max (yy, 0.5, 0.97, sr), d2max (yy, 1.2, 1.9, sr)));
+            yy = play (p, note, { { (int) sr, "trans", 0.f } }, block);
+            const int l2 = p.getLatencySamples();
+            const double c2 = 20.0 * std::log10 (d2max (yy, 0.99, 1.1, sr) / std::max (d2max (yy, 0.5, 0.97, sr), d2max (yy, 1.2, 1.9, sr)));
+            yy = play (p, note, { { (int) sr, "trans", -5.f }, { (int) (sr * 1.5), "trans", -9.f } }, block);    // a turn within "down": instant
+            const int l3 = p.getLatencySamples();
+            bool fin = true; for (float v : yy) fin = fin && std::isfinite (v);
+            check (l1 > l0 && l2 == l0 && l3 == l1 && fin && c1 < 4.0 && c2 < 4.0,
+                   "TRANSPOSE on/off while playing: latency " + juce::String (l0) + " -> " + juce::String (l1) + " -> " + juce::String (l2)
+                   + ", no clicks (" + juce::String (c1, 1) + " / " + juce::String (c2, 1) + " dB)");
+        }
+
+        // a bounce with TRANSPOSE on starts settled (latency known before the first sample)
+        {
+            CerberusProcessor a; a.setPlayConfigDetails (2, 2, sr, block); setDefaults (a); setParam (a, "trans", -2.f); a.prepareToPlay (sr, block);
+            const int la = a.getLatencySamples();
+            const auto ya = play (a, line6, {}, block);
+            const int ao = attackAt (ya, onsets[0] + la - 480, 960), ai = attackAt (line6, onsets[0] - 240, 480);
+            double c = 0;
+            render (a, bass.x, block, &c);
+            check (std::abs (ao - ai - la) <= sr * 0.001 && c > 4.0,
+                   "TRANSPOSE in a bounce: right latency from the first sample (" + juce::String (la) + "), CPU " + juce::String (c, 1) + "x real time");
+        }
     }
 
     line (failures == 0 ? "ALL PASSED" : juce::String (failures) + " FAILED");

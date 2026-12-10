@@ -113,12 +113,19 @@ void Engine::calibrate()
 {
     // measured once per run, at 48 kHz without oversampling (the level it finds is the same at any rate;
     // ~30 ms). Static: every instance and every prepare() after the first reuses it.
-    static const std::pair<DriveCal, DriveCal> cal = []
+    using Cals = std::array<DriveCal, dsp::DriveBank::kNumTypes>;
+    static const std::pair<Cals, Cals> cal = []
     {
-        std::pair<DriveCal, DriveCal> c;
-        dsp::TubeDrive t; dsp::GrindDrive g;
-        measure (t, 48000.0, 200.0, 800.0, -30.f, c.first);
-        measure (g, 48000.0, 800.0, 3200.0, -37.f, c.second);
+        std::pair<Cals, Cals> c;
+        auto both = [&c] (auto circuit, int type)                  // every type in both bands
+        {
+            measure (circuit, 48000.0, 200.0, 800.0,  -30.f, c.first[(size_t) type]);
+            measure (circuit, 48000.0, 800.0, 3200.0, -37.f, c.second[(size_t) type]);
+        };
+        both (dsp::TubeDrive(),      dsp::DriveBank::Tube);
+        both (dsp::OverdriveDrive(), dsp::DriveBank::Overdrive);
+        both (dsp::GrindDrive(),     dsp::DriveBank::Grind);
+        both (dsp::FuzzDrive(),      dsp::DriveBank::Fuzz);
         return c;
     }();
     calM = cal.first; calH = cal.second;
@@ -132,7 +139,8 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
 {
     sr = sampleRate;
     maxBlock = juce::jmax (32, maxBlockSize);
-    for (auto* v : { &lowB, &midB, &highB, &dry, &lowGain, &gateGain }) v->assign ((size_t) maxBlock, 0.f);
+    for (auto* v : { &lowB, &midB, &highB, &dry, &lowGain, &gateGain, &transB }) v->assign ((size_t) maxBlock, 0.f);
+    shifter.prepare (sr);
     // oversample the drives to ~384 kHz whatever the rate: 8x at 44.1/48, 4x at 88.2/96, 2x at 176.4/192
     osOrder = sr > 150000.0 ? 1 : (sr > 75000.0 ? 2 : 3);
     osFactor = 1 << osOrder;
@@ -158,7 +166,7 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
     lowDelay.prepare (lat + 8);
 
     const double osr = sr * osFactor;
-    tube.prepare (osr); grind.prepare (osr);
+    bankM.prepare (osr); bankH.prepare (osr);
     dcM.prepare (sr); dcH.prepare (sr);
     calibrate();
 
@@ -176,7 +184,8 @@ void Engine::reset()
     for (auto* b : { &aLP1, &aLP2, &aHP1, &aHP2, &bLP1, &bLP2, &bHP1, &bHP2, &cLP1, &cLP2, &cHP1, &cHP2,
                      &hp1, &hp2, &pk250, &pk500, &pk1k, &pk1k5, &lp1, &lp2 })
         b->reset();
-    tube.reset(); grind.reset(); dcM.reset(); dcH.reset();
+    bankM.reset(); bankH.reset(); dcM.reset(); dcH.reset();
+    shifter.reset(); transPhase = 0; transGain = 1.f;
     if (osM) osM->reset();
     if (osH) osH->reset();
     lowDelay.clear();
@@ -207,7 +216,23 @@ void Engine::prime (const Settings& s)
     g1k.set (clampf (s.e1k, -12.f, 12.f));   g1k.snap();  g1k5.set (clampf (s.e1k5, -12.f, 12.f)); g1k5.snap();
     comp.snapTo (s.lCmp * 0.01f, s.lowOn);
     setCrossovers(); setEq();
+    bankM.snap (s.mTyp); bankH.snap (s.hTyp);
+    applyTranspose (semisOf (s.trans)); transPhase = 0; transGain = 1.f;
     primed = true;
+}
+
+void Engine::applyTranspose (int semis)
+{
+    transCur = semis;
+    shifterOn = semis != 0;
+    if (shifterOn) { shifter.setSemitones ((float) semis); shifter.restart(); }
+    transLat.store (shifterOn ? shifter.latency() : 0, std::memory_order_relaxed);
+}
+
+int Engine::latencyFor (const Settings& s) const
+{
+    const int st = semisOf (s.trans);
+    return lat + (st != 0 ? shifter.latencyForSemitones ((float) st) : 0);
 }
 
 void Engine::setImpulse (juce::AudioBuffer<float>&& ir, double irSr)
@@ -260,14 +285,41 @@ void Engine::chunk (float* x, int n, Settings s)
 {
     if (! primed) prime (s);
 
-    // ---- input (a broken sample from the host is dropped here, before it can reach any filter)
+    // ---- a broken sample from the host is dropped here, before it can reach any filter
+    for (int i = 0; i < n; ++i) if (! (std::abs (x[i]) < 1.0e4f)) x[i] = 0.f;            // NaN, Inf or absurd
+
+    // ---- TRANSPOSE. Moving it within a direction just changes the pitch; switching it on/off or between
+    //      up and down changes its latency, so that fades out (8 ms), switches, and fades back in.
+    {
+        const int want = semisOf (s.trans);
+        if (transPhase == 1 && transGain <= 0.f) { applyTranspose (want); transPhase = 2; }
+        if (transPhase == 0 && want != transCur)
+        {
+            const bool relatch = (want == 0) != (transCur == 0)
+                              || shifter.latencyForSemitones ((float) want) != shifter.latencyForSemitones ((float) transCur);
+            if (relatch) transPhase = 1;
+            else { shifter.setSemitones ((float) want); transCur = want; }
+        }
+        if (shifterOn) { shifter.process (x, transB.data(), n); std::copy (transB.begin(), transB.begin() + n, x); }
+        else shifter.feed (x, n);                                 // (off: it keeps listening, to start smoothly)
+        if (transPhase != 0)
+        {
+            const float step = 1.f / (0.008f * (float) sr);
+            for (int i = 0; i < n; ++i)
+            {
+                transGain = transPhase == 1 ? std::max (0.f, transGain - step) : std::min (1.f, transGain + step);
+                x[i] *= transGain;
+            }
+            if (transPhase == 2 && transGain >= 1.f) transPhase = 0;
+        }
+    }
+
+    // ---- input
     inG.set (dbg (clampf (s.in, -24.f, 24.f)));
     float pk = 0.f;
     for (int i = 0; i < n; ++i)
     {
-        float v = x[i];
-        if (! (std::abs (v) < 1.0e4f)) v = 0.f;                  // NaN, Inf or absurd
-        v *= inG.next();
+        const float v = x[i] * inG.next();
         x[i] = v; pk = std::max (pk, std::abs (v));
     }
     if (pk > inPeak.load (std::memory_order_relaxed)) inPeak.store (pk, std::memory_order_relaxed);
@@ -306,9 +358,11 @@ void Engine::chunk (float* x, int n, Settings s)
 
     // ---- mid and high: the drives, oversampled, then brought back to the clean band's level
     auto drive = [n] (juce::dsp::Oversampling<float>& os, float* band, Glide& drv, float targetDb, float maxDb,
-                      const DriveCal& cal, Smoother& wet, bool on, auto& circuit)
+                      const std::array<DriveCal, dsp::DriveBank::kNumTypes>& cal, Smoother& wet, bool on,
+                      dsp::DriveBank& bank, int type)
     {
         drv.set (targetDb);
+        bank.select (type);                                       // (a new TYPE crossfades over 20 ms)
         wet.set (on ? 1.f : 0.f);
         float* chans[1] = { band };
         juce::dsp::AudioBlock<float> blk (chans, 1, (size_t) n);
@@ -320,19 +374,21 @@ void Engine::chunk (float* x, int n, Settings s)
             drv.step();
             const float gDb = drv.value(), g1 = dbg (0.6f * gDb), g2 = dbg (0.4f * gDb);
             const float lift = 2.f * (gDb / maxDb) * (gDb / maxDb);                  // a little louder at full drive, like a real one
-            const float gc = dbg (cal.makeupDb (gDb) + lift);
+            const float gc = dbg (cal[(size_t) bank.current()].makeupDb (gDb) + lift);   // back to (about) the clean band's loudness
+            const int from = bank.fadingFrom();
+            const float gp = from >= 0 ? dbg (cal[(size_t) from].makeupDb (gDb) + lift) : 0.f;
             const int e = std::min (N, st + sub);
             for (int j = st; j < e; ++j)
             {
                 const float d = u[j];
-                const float y = circuit.process (d, g1, g2) * gc;       // back to (about) the clean band's loudness
+                const float y = bank.process (d, g1, g2, gc, gp);
                 u[j] = d + wet.next() * (y - d);
             }
         }
         os.processSamplesDown (blk);
     };
-    drive (*osM, midB.data(),  drvM, law (s.mDrv) * kMidMaxDb,  kMidMaxDb,  calM, wM, s.midOn,  tube);
-    drive (*osH, highB.data(), drvH, law (s.hDrv) * kHighMaxDb, kHighMaxDb, calH, wH, s.highOn, grind);
+    drive (*osM, midB.data(),  drvM, law (s.mDrv) * kMidMaxDb,  kMidMaxDb,  calM, wM, s.midOn,  bankM, s.mTyp);
+    drive (*osH, highB.data(), drvH, law (s.hDrv) * kHighMaxDb, kHighMaxDb, calH, wH, s.highOn, bankH, s.hTyp);
     for (int i = 0; i < n; ++i) { midB[(size_t) i] = dcM.process (midB[(size_t) i]); highB[(size_t) i] = dcH.process (highB[(size_t) i]); }  // the asymmetric stages' DC
 
     // ---- sum at the band levels (-12 dB = unity; a switched-off band plays at unity)

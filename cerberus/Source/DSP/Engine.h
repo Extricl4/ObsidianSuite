@@ -2,10 +2,10 @@
 // =============================================================================
 //  CERBERUS · the sound. A bass multiband rig in the Parallax style:
 //
-//  in -> INPUT -> split into three bands (Linkwitz-Riley 24 dB/oct)
+//  in -> TRANSPOSE (pitch, DSP/Transpose.h) -> INPUT -> split into three bands (Linkwitz-Riley 24 dB/oct)
 //        LOW  (below LOW PASS):  opto compressor with look-ahead, LOW LEVEL   (stays clean and solid)
-//        MID  (between):         two-stage tube preamp with sag, MID LEVEL
-//        HIGH (above HIGH PASS): grind circuit with anti-fizz, HIGH LEVEL
+//        MID  (between):         a drive (TYPE: tube preamp, overdrive, grind or fuzz), MID LEVEL
+//        HIGH (above HIGH PASS): a drive (same four types), HIGH LEVEL
 //  (DSP/Drive.h; the drives run oversampled to ~384 kHz and anti-aliased). A drive adds
 //  grit, not loudness: each circuit is measured in prepare() and its level put back.
 //     -> sum -> GATE (its detector listens to the input, so it opens ~1.4 ms early)
@@ -22,6 +22,7 @@
 #include "Gate.h"
 #include "Analyzer.h"
 #include "Drive.h"
+#include "Transpose.h"
 #include <juce_dsp/juce_dsp.h>
 #include <atomic>
 #include <memory>
@@ -37,6 +38,8 @@ struct Settings
     float hDrv = 50.f, hX = 800.f, hLvl = -12.f; bool highOn = true;
     float eHP = 40.f, e250 = 0.f, e500 = 0.f, e1k = 0.f, e1k5 = 0.f, eLP = 8100.f; bool eqOn = true;
     bool cabOn = true;
+    int mTyp = 0, hTyp = 2;                      // drive types (DriveBank::Type)
+    float trans = 0.f;                           // semitones, -12..12 (0 = off)
 };
 
 /** Exponential glide, updated once per sub-block (for filter frequencies and gains). */
@@ -99,8 +102,11 @@ public:
     void reset();
     /** Mono, in place. n may be any size (it is cut into chunks of the prepared block size). */
     void process (float* x, int n, const Settings& s);
-    /** Samples of delay the whole chain adds (the oversampling filters). Constant once prepared. */
-    int latency() const                    { return lat; }
+    /** Samples of delay the whole chain adds now: the oversampling filters, plus TRANSPOSE's while it's on
+        (it changes when TRANSPOSE is switched on/off or moved between up and down). */
+    int latency() const                    { return lat + transLat.load (std::memory_order_relaxed); }
+    /** What latency() will be with these settings (for prepareToPlay, before any audio). */
+    int latencyFor (const Settings& s) const;
     /** A new cab IR (mono, at sample rate irSr). Call from any thread except the audio thread. */
     void setImpulse (juce::AudioBuffer<float>&& ir, double irSr);
     bool hasImpulse() const                { return impulseLoaded.load(); }
@@ -129,14 +135,20 @@ private:
     dsp::BiquadD hp1, hp2, pk250, pk500, pk1k, pk1k5, lp1, lp2;
     dsp::DcBlocker dcM, dcH;
     std::unique_ptr<juce::dsp::Oversampling<float>> osM, osH;
-    dsp::TubeDrive tube;
-    dsp::GrindDrive grind;
-    DriveCal calM, calH;
+    dsp::DriveBank bankM, bankH;
+    std::array<DriveCal, dsp::DriveBank::kNumTypes> calM, calH;
+    // TRANSPOSE: on/off and between directions it fades out, switches, fades back in (8 ms each way)
+    dsp::BassTranspose shifter;
+    int transCur = 0, transWant = 0; bool shifterOn = false;
+    float transGain = 1.f, transStep = 0.f; int transPhase = 0;     // 0 steady, 1 fading out, 2 fading in
+    std::atomic<int> transLat { 0 };
+    void applyTranspose (int semis);
+    static int semisOf (float t)           { return (int) std::lround (dsp::clampf (t, -12.f, 12.f)); }
     static constexpr float kMidMaxDb = 40.f, kHighMaxDb = 46.f;
     void calibrate();
     dsp::DelayLine lowDelay;
     juce::dsp::Convolution conv;
-    std::vector<float> lowB, midB, highB, dry, lowGain, gateGain;
+    std::vector<float> lowB, midB, highB, dry, lowGain, gateGain, transB;
 
     std::atomic<float> inPeak { 0.f }, outPeak { 0.f }, grDb { 0.f };
     std::atomic<bool> impulseLoaded { false };

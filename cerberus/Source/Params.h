@@ -9,7 +9,7 @@
 
 namespace cerb
 {
-enum class Kind { Lin, Log, Choice, Bool };
+enum class Kind { Lin, Log, Choice, Bool, Step };          // Step: whole numbers (semitones)
 
 struct ParamDef
 {
@@ -27,4 +27,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 /** The built-in cabs and mics, in the page's order (names shown to the DAW). */
 const juce::StringArray& cabNames();
 const juce::StringArray& micNames();
+/** The drive types, in the page's order: Tube, Overdrive, Grind, Fuzz. */
+const juce::StringArray& driveNames();
 } // namespace cerb

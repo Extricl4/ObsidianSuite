@@ -167,7 +167,7 @@ render(html`<${{Component}} ...${{{json.dumps(defaults)}}} />`, app);
     eqd = re.search(r'\nconst P=\{.*?\};\n', logic, re.S)
     if fpm and eqd:
         js = eqd.group(0) + (fp.group(0) if fp else '') + fpm.group(0) + \
-             '\nprocess.stdout.write(JSON.stringify(FP.map(x=>({n:x.n,p:x.p,on:x.on||{},ir:x.ir,mic:x.mic||0})),null,1));'
+             '\nprocess.stdout.write(JSON.stringify(FP.map(x=>({n:x.n,p:x.p,on:x.on||{},ir:x.ir,mic:x.mic||0,ty:x.ty||[0,2]})),null,1));'
         try:
             res = subprocess.run(['node', '-e', js], capture_output=True, text=True, check=True)
             os.makedirs(os.path.dirname(PRESETS), exist_ok=True)

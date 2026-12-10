@@ -24,6 +24,7 @@
 // =============================================================================
 #include "Core.h"
 #include <cmath>
+#include <algorithm>
 
 namespace cerb::dsp
 {
@@ -114,6 +115,109 @@ public:
     }
 private:
     AdaaTanh st1, st2; TptOnePole tight, opamp, dc; Biquad post, fizz;
+};
+
+/** OVERDRIVE: a bass overdrive pedal, the grindy kind (Tube Screamer family, voiced for bass like the
+    Darkglass B3K / B7K). The op-amp stage adds a clipped, gained copy of the signal *on top of* the clean
+    signal, and only above ~350 Hz: so the low end stays solid and the grind sits in the mids, and at
+    low gain it is mostly a mid push. Then a second, harder stage for when it's cranked, the
+    "attack" presence and a top roll-off. */
+class OverdriveDrive
+{
+public:
+    void prepare (double osr)
+    {
+        couple.set (osr, 60.f); pre.set (osr, 350.f); opamp.set (osr, 7500.f); dc.set (osr, 15.f);
+        attack.set (Biquad::Peak, osr, 1800.f, 0.9f, 4.f);
+        post.set (Biquad::LP, osr, 5200.f, 0.7f);
+        reset();
+    }
+    void reset() { st1.reset(); st2.reset(); couple.reset(); pre.reset(); opamp.reset(); dc.reset(); attack.reset(); post.reset(); }
+    float process (float x, float g1, float g2)
+    {
+        const float xc = couple.hp (x);
+        // clean + diode-clipped gain path (only the mids and up are gained); the diodes are a hair unmatched
+        float y = xc + 0.5f * st1.process ((double) pre.hp (xc) * g1 * 2.0, 0.05);
+        y = opamp.lp (y);
+        y = st2.process ((double) y * g2, 0.0);                           // second stage: compression and grit
+        y = dc.hp (y);
+        return post.process (attack.process (y));
+    }
+private:
+    AdaaTanh st1, st2; TptOnePole couple, pre, opamp, dc; Biquad attack, post;
+};
+
+/** FUZZ: a two-stage silicon fuzz (the Big Muff family): two high-gain clipping stages with the
+    filter caps between them, then the classic scooped tone (a dip around 900 Hz) and a soft top.
+    Slightly unmatched clipping so it spits a little when the note dies. */
+class FuzzDrive
+{
+public:
+    void prepare (double osr)
+    {
+        in.set (osr, 50.f); inter.set (osr, 2800.f); interHp.set (osr, 90.f); dc.set (osr, 15.f);
+        scoop.set (Biquad::Peak, osr, 900.f, 0.55f, -7.f);
+        post.set (Biquad::LP, osr, 5500.f, 0.6f);
+        reset();
+    }
+    void reset() { st1.reset(); st2.reset(); in.reset(); inter.reset(); interHp.reset(); dc.reset(); scoop.reset(); post.reset(); }
+    float process (float x, float g1, float g2)
+    {
+        float y = st1.process ((double) in.hp (x) * g1 * 3.0, 0.12);       // transistor 1: hot, a bit lopsided
+        y = interHp.hp (inter.lp (y));
+        y = st2.process ((double) y * g2 * 2.0, 0.0);                      // transistor 2: square it up
+        y = dc.hp (y);
+        return post.process (scoop.process (y));
+    }
+private:
+    AdaaTanh st1, st2; TptOnePole in, inter, interHp, dc; Biquad scoop, post;
+};
+
+/** All four drives of a band, and a 20 ms crossfade when the TYPE changes (no click). */
+class DriveBank
+{
+public:
+    enum Type { Tube = 0, Overdrive, Grind, Fuzz, kNumTypes };
+    void prepare (double osr)
+    {
+        tube.prepare (osr); od.prepare (osr); grind.prepare (osr); fuzz.prepare (osr);
+        fadeLen = std::max (1, (int) (0.020 * osr));
+        reset();
+    }
+    void reset() { tube.reset(); od.reset(); grind.reset(); fuzz.reset(); prev = -1; fadePos = 0; }
+    void snap (int type) { cur = std::clamp (type, 0, kNumTypes - 1); prev = -1; }
+    void select (int type)
+    {
+        type = std::clamp (type, 0, kNumTypes - 1);
+        if (type == cur || prev >= 0) return;          // (a change during a fade is picked up after it)
+        prev = cur; fadePos = 0; resetOne (type); cur = type;
+    }
+    int current() const { return cur; }
+    /** makeupCur/Prev: each circuit's own level correction (linear) */
+    float process (float x, float g1, float g2, float makeupCur, float makeupPrev)
+    {
+        const float y = run (cur, x, g1, g2) * makeupCur;
+        if (prev < 0) return y;
+        const float f = (float) fadePos / (float) fadeLen;
+        const float yp = run (prev, x, g1, g2) * makeupPrev;
+        if (++fadePos >= fadeLen) prev = -1;
+        return yp + f * (y - yp);
+    }
+    int fadingFrom() const { return prev; }
+private:
+    float run (int t, float x, float g1, float g2)
+    {
+        switch (t)
+        {
+            case Overdrive: return od.process (x, g1, g2);
+            case Grind:     return grind.process (x, g1, g2);
+            case Fuzz:      return fuzz.process (x, g1, g2);
+            default:        return tube.process (x, g1, g2);
+        }
+    }
+    void resetOne (int t) { switch (t) { case Overdrive: od.reset(); break; case Grind: grind.reset(); break; case Fuzz: fuzz.reset(); break; default: tube.reset(); } }
+    TubeDrive tube; OverdriveDrive od; GrindDrive grind; FuzzDrive fuzz;
+    int cur = 0, prev = -1, fadePos = 0, fadeLen = 1;
 };
 
 } // namespace cerb::dsp
