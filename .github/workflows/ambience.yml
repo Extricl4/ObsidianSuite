@@ -1,0 +1,92 @@
+# Builds Obsidian Ambience (the VST3 instrument in ambience/) for Windows, runs its offline test,
+# and uploads the VST3, an installer and listening clips. Every build is also published as a
+# release "ambience-build-<n>" (never marked "latest": Obsidian Amp Suite's UPDATE reads that one).
+name: Ambience (Windows)
+
+on:
+  push:
+    branches: [ main, ambience ]
+    paths: [ 'ambience/**', 'plugin/Source/DSP/**', 'ui/**', '.github/workflows/ambience.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: WebView2 SDK (for the window)
+        run: nuget install Microsoft.Web.WebView2 -Version 1.0.1901.177 -OutputDirectory "$env:RUNNER_TEMP\nuget" -NonInteractive
+
+      - name: Cache JUCE
+        uses: actions/cache@v4
+        with:
+          path: build-amb/_deps
+          key: amb-deps-${{ runner.os }}-${{ hashFiles('ambience/CMakeLists.txt') }}
+
+      - name: Build the window (page)
+        shell: pwsh
+        run: python ambience/tools/build_ui.py
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          cmake -S ambience -B build-amb -A x64 -DJUCE_WEBVIEW2_PACKAGE_LOCATION="$env:RUNNER_TEMP\nuget" *>&1 | Tee-Object -FilePath configure.log
+          if ($LASTEXITCODE -ne 0) { Get-Content configure.log | Select-Object -Last 60; exit 1 }
+
+      - name: Build VST3 + test
+        shell: pwsh
+        run: |
+          cmake --build build-amb --config Release --parallel --target ObsidianAmbience_VST3 AmbienceTest -- /v:minimal /clp:ErrorsOnly *>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { Get-Content build.log | Select-String -Pattern 'error' | Select-Object -First 40; exit 1 }
+
+      - name: Offline test (plays MIDI through the plugin) + listening clips
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse build-amb -Filter AmbienceTest.exe | Select-Object -First 1
+          & $exe.FullName clips --clips | Tee-Object -FilePath test.txt
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::$LASTEXITCODE check(s) failed"; exit 1 }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $v = (Get-Content ambience\VERSION).Trim()
+          New-Item -ItemType Directory -Force dist\ObsidianAmbience | Out-Null
+          Copy-Item -Recurse "build-amb\ObsidianAmbience_artefacts\Release\VST3\Obsidian Ambience.vst3" "dist\ObsidianAmbience\"
+          Copy-Item ambience\README.md, test.txt "dist\ObsidianAmbience\"
+          Compress-Archive -Path dist\ObsidianAmbience\* -DestinationPath "dist\ObsidianAmbience-$v-Windows-VST3.zip" -Force
+          Compress-Archive -Path clips\*.wav -DestinationPath "dist\ObsidianAmbience-$v-clips.zip" -Force
+          echo "AMB_VERSION=$v" >> $env:GITHUB_ENV
+
+      - name: Installer
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress | Out-Null; $env:Path += ";C:\Program Files (x86)\Inno Setup 6" }
+          iscc /DAppVersion=$env:AMB_VERSION /DBuild=$env:GITHUB_RUN_NUMBER /DSourceDir="$pwd\dist\ObsidianAmbience" /O"$pwd\dist" ambience\installer\ObsidianAmbience.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ObsidianAmbience-${{ env.AMB_VERSION }}-Windows
+          path: |
+            dist/*.zip
+            dist/*.exe
+
+      - name: Publish build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = $env:AMB_VERSION; $n = $env:GITHUB_RUN_NUMBER
+          $files = @(Get-ChildItem dist\*.zip, dist\*-Setup.exe -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+          $notes = "Obsidian Ambience $v, build $n (branch $env:GITHUB_REF_NAME).`n`nInstall: run ObsidianAmbience-$v-Setup.exe, or unzip the VST3 zip into C:\Program Files\Common Files\VST3. Then rescan plugins in your DAW.`n`nOffline test:`n``````n$((Get-Content test.txt) -join "`n")`n``````"
+          $notes | Set-Content -Encoding utf8 notes.md
+          gh release create "ambience-build-$n" @files --title "Obsidian Ambience $v (build $n)" --notes-file notes.md --target $env:GITHUB_SHA --latest=false
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # keep the newest 5 Ambience builds
+          $old = gh release list --limit 100 --json tagName,createdAt | ConvertFrom-Json | Where-Object { $_.tagName -like 'ambience-build-*' } | Sort-Object createdAt -Descending | Select-Object -Skip 5
+          foreach ($r in $old) { gh release delete $r.tagName --cleanup-tag --yes }

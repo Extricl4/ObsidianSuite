@@ -11,23 +11,27 @@
 //            rain (on a window), underwater, air (a soft, high sheen)
 //   DRONE    tones that hang in the air, in SIREN's key or following the
 //            guitar: organ (tonewheels, drawbars and a Leslie), strings (a
-//            section with bows and a wooden body), choir (four vowel resonances),
+//            section of six players a note, each with its own vibrato and bow,
+//            through wooden bodies), choir (six singers a note: glottal pulses
+//            with breath, in two groups of five-formant vocal tracts),
 //            glass (bell-like FM), abyss (a growling sub), descent / ascent (a
 //            Shepard tone that falls or rises forever), pipe organ (ranks and the
-//            pipes' chiff), pad, angels (an airy "ooh" with an octave above),
+//            pipes' chiff), pad, angels (a soft soprano "ooh", two singing the octave above),
 //            tanpura (four strings plucked round and round, buzzing on the
 //            jawari), singing bowls, harmonium, flute. Chords from one note to a
 //            dread cluster, major sevenths, ninths and wide open voicings.
 //            SHINE adds the chord an octave and two up; AIR adds breath.
 //   TEXTURE  things that happen now and then: vinyl crackle, fire, drips in a
-//            cave, metal creaks and scrapes, shimmering glass, whispers, a
+//            cave, metal creaks and scrapes, shimmering glass (bowed or struck,
+//            a beating pair with its octave and twelfth), whispers, a
 //            heartbeat, knocks on a door, distant moans of pain, flesh (wet squelches,
 //            bones cracking, tearing), wind chimes, birds, a music box, a distant
 //            church bell, a harp, stars, a kalimba, rain on leaves. The melodic ones
 //            play SIREN's key and scale (its pentatonic, so nothing clashes).
-//   SPACE    an 8-line feedback delay network, from a room to an endless void,
-//            with FREEZE (holds what's in it forever) and SHIMMER (the space
-//            rises an octave as it rings)
+//   SPACE    LushTank (LushTank.h, as in the celestial reverbs), from a room to an
+//            endless void, with FREEZE (holds what's in it forever) and SHIMMER
+//            (two four-head shifters an octave up, a hair apart, in the tank's loop:
+//            the space rises octave after octave as it rings)
 //   OUTPUT   FOLLOW (duck under the guitar or swell with it), EVOLVE (slow
 //            random drift of every layer), GRIT, TONE (dark .. bright), WIDTH
 //
@@ -38,6 +42,7 @@
 #include <atomic>
 #include "DspCore.h"
 #include "AtmosDefs.h"
+#include "LushTank.h"
 
 namespace obs::dsp
 {
@@ -50,6 +55,15 @@ struct AtmosParams
     int   scale = 1;               // SIREN's scale (0 Major, 1 Minor, 2 Dorian, 3 Phrygian, 4 Harmonic minor, 5 Pentatonic, 6 Blues)
     float tuneHz = 440.f;          // SIREN's tuning reference
     float guitarHz = 0.f, guitarConf = 0.f;   // the pitch tracker (the drone can follow the guitar)
+    // MIDI playing (Obsidian Ambience): with midiPlay and the drone's FOLLOW on, the drone plays the keys you hold
+    // instead of SIREN's key / the guitar, and fades out when you let go. (Obsidian Suite leaves midiPlay off.)
+    bool  midiPlay = false;
+    int   midiNotes[4] { 60, 60, 60, 60 }, midiCount = 0;   // held keys, low to high (the newest four)
+    int   midiNewest = 60;                // the last key pressed (MONO / LEGATO play it)
+    int   noteSerial = 0;                 // counts note-ons: a new key restarts the bow / breath (not in LEGATO)
+    float midiVel = 0.8f;                 // the newest key's velocity 0..1
+    float bend = 0.f, mod = 0.f;          // pitch bend (semitones), mod wheel 0..1 (more motion)
+    int   voiceMode = 0;                  // 0 POLY (your chord, or CHORD on one key), 1 MONO, 2 LEGATO (glides, no new bow)
     float get (int i) const       { return v[i]; }
     int   choice (int i) const    { return (int) std::lround (v[i]); }
     bool  on (int i) const        { return v[i] >= 0.5f; }
@@ -58,41 +72,59 @@ struct AtmosParams
 class Atmos
 {
 public:
-    static constexpr int kCtl = 32, kEvents = 32, kDrops = 12, kNotes = 4, kUni = 3, kShep = 9, kLines = 8, kBubbles = 24, kCrickets = 6;
+    static constexpr int kCtl = 32, kEvents = 32, kDrops = 12, kNotes = 4, kUni = 3, kShep = 9, kPl = 6, kBubbles = 24, kCrickets = 6;
 
     void prepare (double sampleRate, int /*maxBlock*/)
     {
         sr = (float) sampleRate; ctlRate = sr / (float) kCtl;
         for (auto* s : { &bpL, &bpR, &whL, &whR, &f1L, &f1R, &f2L, &f2R, &rumL, &rumR, &dLpL, &dLpR, &crkBp })
             s->setSampleRate (sampleRate);
-        for (auto& f : formL) f.setSampleRate (sampleRate);
-        for (auto& f : formR) f.setSampleRate (sampleRate);
         for (auto& d : drops) d.f.setSampleRate (sampleRate);
         for (int i = 0; i < kNotes * kUni; ++i) { voice[i].bn.setSampleRate (sampleRate); voice[i].u = i % kUni; voice[i].vrate = 4.6f + 1.5f * rng.uni(); }
         for (auto* s : { &airL, &airR, &bowL, &bowR }) s->setSampleRate (sampleRate);
         for (auto& f : chiffF) f.setSampleRate (sampleRate);
         bowL.set (3400.f, 0.8f); bowR.set (3650.f, 0.8f);
-        // a violin family's body: the air resonance, a nasal dip, the bridge's brightness; a reed organ's box
-        bodyL[0].set (Biquad::Peak, sampleRate, 280.f, 1.2f, 4.f); bodyL[1].set (Biquad::Peak, sampleRate, 1500.f, 1.f, -3.f); bodyL[2].set (Biquad::Peak, sampleRate, 3000.f, 1.5f, 4.f);
+        // a violin family's bodies (one for each side: two desks of slightly different instruments): the air resonance,
+        // the main wood resonances, a nasal dip, the bridge hill around 3 kHz, and the fizz above it taken down
+        {
+            // broad: the air resonance, the main wood, the nasal dip, the bridge hill, the fizz taken down;
+            // narrow: a few of the wood's own modes, that the vibrato sweeps the harmonics through (they shimmer in level)
+            static const float F[kBody] = { 250.f, 460.f, 1000.f, 1800.f, 2900.f, 6500.f, 405.f, 1180.f, 2350.f, 3300.f },
+                               Q[kBody] = { 1.5f, 2.2f, 1.f, 2.5f, 1.4f, 0.7f, 9.f, 7.f, 8.f, 6.f },
+                               G[kBody] = { 3.f, 2.5f, -3.f, 1.5f, 4.f, -7.f, 5.f, 4.f, 4.f, 3.f };
+            for (int k = 0; k < kBody; ++k)
+            {
+                bodyL[k].set (Biquad::Peak, sampleRate, F[k], Q[k], G[k]);
+                bodyR[k].set (Biquad::Peak, sampleRate, F[k] * (k == kBody - 1 ? 1.f : 1.06f), Q[k], G[k]);
+            }
+        }
+        // a reed organ's box
         reedL[0].set (Biquad::Peak, sampleRate, 1150.f, 1.3f, 5.f); reedL[1].set (Biquad::Peak, sampleRate, 2700.f, 2.f, 3.f);
-        for (int k = 0; k < 3; ++k) coefs (bodyR[k], bodyL[k]);
         for (int k = 0; k < 2; ++k) coefs (reedR[k], reedL[k]);
         windHp.setLowpass (sampleRate, 1800.f); lesLp.setLowpass (sampleRate, 800.f);
         shineLpL.setLowpass (sampleRate, 9000.f); shineLpR.a = shineLpL.a;
         scanLine.prepare ((int) (0.003 * sampleRate) + 8); hornLine.prepare ((int) (0.003 * sampleRate) + 8);
         for (auto& t : tan) { t.line.prepare ((int) (sampleRate / 40.0) + 8); t.jw.setSampleRate (sampleRate); }
-        shimLine.prepare ((int) (0.06 * sampleRate) + 8); shimW = 0.05f * (float) sampleRate;
         shimHp.setLowpass (sampleRate, 350.f); shimLp.setLowpass (sampleRate, 7000.f);
+        // the ensemble's players: where each sits in the section (its own detune and place), its vibrato
+        for (int k = 0; k < kNotes; ++k)
+            for (int j = 0; j < kPl; ++j)
+            {
+                auto& q = ens[k][j];
+                q.pos = ((float) j + 0.5f) / (float) kPl * 2.f - 1.f;
+                q.dpos = clampf (q.pos + 0.3f * rng.bi(), -1.2f, 1.2f);
+                q.vrate = 4.6f + 1.5f * rng.uni(); q.vdep = 0.7f + 0.6f * rng.uni();
+            }
+        for (auto& g : chF) for (auto& side : g) for (auto& f : side) f.setSampleRate (sampleRate);
         for (int k = 0; k < kCrickets; ++k)
         {
             const float pan = 0.5f + 0.42f * std::sin (1.7f * (float) k + 0.4f);
             cricket[k].pl = std::sqrt (1.f - pan); cricket[k].pr = std::sqrt (pan);
         }
         for (auto& e : ev) { e.a.setSampleRate (sampleRate); e.b.setSampleRate (sampleRate); e.c.setSampleRate (sampleRate); }
-        const float maxLen = kBaseMs[kLines - 1] * 0.001f * kMaxScale * sr + 64.f;
-        for (auto& l : line) l.prepare ((int) maxLen);
-        for (auto& a : diffL) a.prepare ((int) (0.03f * sr));
-        for (auto& a : diffR) a.prepare ((int) (0.03f * sr));
+        tank.prepare (sampleRate);
+        shA.prepare (sampleRate, 86.f); shB.prepare (sampleRate, 103.f);
+        shA.setRatio (std::exp2 (12.05f / 12.f)); shB.setRatio (std::exp2 (11.95f / 12.f));   // a hair apart: the octave shimmers instead of standing still
         follow.set (sampleRate, 6.f, 450.f);
         crkBp.set (2600.f, 0.8f);
         dcL.prepare (sampleRate); dcR.prepare (sampleRate);
@@ -103,14 +135,17 @@ public:
     {
         pinkL = pinkR = {}; brL = brR = 0;
         for (auto* s : { &bpL, &bpR, &whL, &whR, &f1L, &f1R, &f2L, &f2R, &rumL, &rumR, &dLpL, &dLpR, &crkBp }) s->reset();
-        for (auto& f : formL) f.reset();
-        for (auto& f : formR) f.reset();
-        for (auto* o : { &lpL, &lpR, &hpL, &hpR, &texLp, &roarLp, &roarLp2, &vinHp, &gurgL, &gurgR, &glotL, &glotR, &windHp, &lesLp, &shineLpL, &shineLpR, &shimHp, &shimLp }) o->reset();
+        for (auto* o : { &lpL, &lpR, &hpL, &hpR, &texLp, &roarLp, &roarLp2, &vinHp, &gurgL, &gurgR, &windHp, &lesLp, &shineLpL, &shineLpR, &shimHp, &shimLp }) o->reset();
         for (auto* s : { &airL, &airR, &bowL, &bowR }) s->reset();
         for (auto& f : chiffF) f.reset();
-        for (int k = 0; k < 3; ++k) { bodyL[k].reset(); bodyR[k].reset(); }
+        for (int k = 0; k < kBody; ++k) { bodyL[k].reset(); bodyR[k].reset(); }
         for (int k = 0; k < 2; ++k) { reedL[k].reset(); reedR[k].reset(); }
-        scanLine.clear(); hornLine.clear(); shimLine.clear(); shimPh = 0; shimIn = 0;
+        scanLine.clear(); hornLine.clear(); shimFb = 0;
+        // the players start spread over the cycle (in step, a section's saws would meet in one loud spike), the same every time
+        for (int k = 0; k < kNotes; ++k)
+            for (int j = 0; j < kPl; ++j) { auto& q = ens[k][j]; q.ph = wrap01 (0.618034f * (float) j + 0.29f * (float) k); q.vph = wrap01 (0.37f * (float) j + 0.11f * (float) k); q.jit = 0; q.amp = 1; }
+        for (auto& g : chF) for (auto& side : g) for (auto& f : side) f.reset();
+        bowIn = 0; bowSm = 0; midiGate = 0; velSm = 0.8f; midiHeld = false;
         for (auto& t : tan) { t.line.clear(); t.z = 0; t.exN = 0; t.jEnv = 0; t.jw.reset(); }
         for (auto& b : bowl) { for (auto& pp : b.ph) pp[0] = pp[1] = 0.f; b.strike = b.strikeHi = 0.f; b.wait = 0.f; }
         for (auto& b : bubbles) b.on = false;
@@ -125,10 +160,7 @@ public:
         for (auto& v : voice) { v.ph = 0.f; v.ph2 = 0.f; rng.uni(); rng.uni(); }   // (still draws its two numbers: every other random thing stays as it was)
         for (auto& sh : shep) for (auto& ph : sh.ph) ph = rng.uni();
         shepPos = 0.5f;
-        for (auto& l : line) l.clear();
-        for (auto& a : diffL) a.clear();
-        for (auto& a : diffR) a.clear();
-        for (auto& d : damp) d.reset();
+        tank.clear(); shA.reset(); shB.reset();
         follow.reset(); dcL.reset(); dcR.reset();
         lowShL.reset(); lowShR.reset(); hiShL.reset(); hiShR.reset();
         crush = { 0, 0 }; crushN = 0; gritOn = 0;
@@ -665,7 +697,7 @@ private:
             { 0, 7, 14, 16 },       // Heaven: the root, its fifth, and the ninth and third an octave up: wide open
             { 0, 7, 12, 19 } };     // Open: fifths and octaves stacked
         static const int N[ad::kChords] = { 1, 2, 2, 3, 3, 2, 3, 4, 3, 4, 4, 3, 4, 4, 4, 4 };
-        numNotes = N[chord]; for (int k = 0; k < 4; ++k) interval[k] = I[chord][k];
+        numNotes = N[chord]; for (int k = 0; k < 4; ++k) interval[k] = I[chord][k];     // (a chord you play on the keys replaces it below)
         const int oct = juce::jlimit (0, 3, p.choice (ad::drnOct));
         drnOct = oct;
         int pc = ((p.key % 12) + 12) % 12;
@@ -675,17 +707,48 @@ private:
             followPc = (((int) std::lround (gm)) % 12 + 12) % 12;
         }
         if (p.on (ad::drnFollow) && followPc >= 0) pc = followPc;
-        const float target = (float) (24 + 12 * oct + pc);
+        float target = (float) (24 + 12 * oct + pc), slide = 0.6f;
+        // MIDI: the keys you hold. POLY: one key plays CHORD on it, more keys are your own chord; MONO / LEGATO: the newest key, with CHORD
+        const bool midi = p.midiPlay && p.on (ad::drnFollow);
+        bool newKey = false;
+        if (midi)
+        {
+            if (p.midiCount > 0)
+            {
+                if (p.voiceMode == 0 && p.midiCount > 1)
+                {
+                    playedNum = juce::jmin (4, p.midiCount);
+                    for (int k = 0; k < 4; ++k) playedIv[k] = p.midiNotes[juce::jmin (k, playedNum - 1)] - p.midiNotes[0];
+                    target = (float) p.midiNotes[0];
+                }
+                else { playedNum = 0; target = (float) (p.voiceMode == 0 ? p.midiNotes[0] : p.midiNewest); }
+                newKey = p.noteSerial != serialWas && (p.voiceMode != 2 || midiGate < 0.05f);
+                midiHeld = true;
+            }
+            else { target = targetWas >= 0.f ? targetWas : target; midiHeld = false; }   // let go: the notes ring out where they were
+            if (playedNum > 0) { numNotes = playedNum; for (int k = 0; k < 4; ++k) interval[k] = playedIv[k]; }
+            serialWas = p.noteSerial;
+            slide = p.voiceMode == 2 ? 0.16f : 0.012f;
+            // the gate: in quickly when you play, a long release when you let go (it's an atmosphere)
+            const float gT = midiHeld ? 1.f : 0.f, tc = midiHeld ? (p.voiceMode == 2 ? 0.12f : 0.06f) : 0.6f;   // let go: about 4 s to silence (the space rings on)
+            midiGate += (gT - midiGate) * (1.f - std::exp (-1.f / (tc * ctlRate)));
+            velSm += ((0.42f + 0.58f * clampf (p.midiVel, 0.f, 1.f)) - velSm) * 0.02f;
+            drnTarget *= midiGate * velSm;
+        }
+        else { midiGate = 1.f; midiHeld = false; }
+        const float bendNow = midi ? p.bend : 0.f;
         if (drnMidi < 0) drnMidi = target;
-        drnMidi += (target - drnMidi) * (1.f - std::exp (-1.f / (0.6f * ctlRate)));    // slides to a new root
-        rootShown.store (p.on (ad::drnOn) ? target : -1.f, std::memory_order_relaxed);
+        if (newKey && p.voiceMode != 2 && midiGate < 0.02f) drnMidi = target;              // from silence: start on the note, no slide
+        drnMidi += (target + bendNow - drnMidi) * (1.f - std::exp (-1.f / (slide * ctlRate)));    // slides to a new root
+        rootShown.store (p.on (ad::drnOn) && (! midi || midiHeld) ? target : -1.f, std::memory_order_relaxed);
 
         // a new sound, root or chord, or the drone coming on: pipes speak with a chiff, bowls are struck, the tanpura starts its round
         const bool isOn = p.on (ad::drnOn);
-        const bool fresh = drnVoice != voiceWas || std::abs (target - targetWas) > 0.01f || chord != chordWas || (isOn && ! drnOnWas);
+        const bool fresh = drnVoice != voiceWas || (! midi && std::abs (target - targetWas) > 0.01f) || chord != chordWas || (isOn && ! drnOnWas) || newKey;
         if (fresh)
         {
             for (auto& c : chiffEnv) c = 1.f;
+            if (drnVoice != voiceWas || (isOn && ! drnOnWas) || newKey) bowIn = midi && newKey ? juce::jmin (bowIn, 0.35f) : 0.f;   // a section bows in, a choir breathes in
             if (drnVoice != voiceWas)
             {
                 for (int k = 0; k < kNotes; ++k) bowl[k].wait = 0.05f + 0.45f * (float) k + 0.2f * rng.uni();
@@ -694,7 +757,9 @@ private:
         }
         voiceWas = drnVoice; targetWas = target; chordWas = chord; drnOnWas = isOn;
 
-        const float det = p.get (ad::drnDetune) * 0.01f, tone = clampf (p.get (ad::drnTone) * 0.01f + evD * 0.2f, 0.f, 1.f), mot = p.get (ad::drnMotion) * 0.01f;
+        const float det = p.get (ad::drnDetune) * 0.01f, tone = clampf (p.get (ad::drnTone) * 0.01f + evD * 0.2f, 0.f, 1.f);
+        const float mot = clampf (p.get (ad::drnMotion) * 0.01f + (midi ? p.mod * 0.6f : 0.f), 0.f, 1.f);   // the mod wheel brings more motion
+        bowTc = midi ? 0.25f : 1.f;                                                                      // played: the bow speaks sooner
         drnTone = tone; drnMot = mot;
         shineAmt = p.get (ad::drnShine) * 0.01f; airAmt = p.get (ad::drnAir) * 0.01f;
         swellDr.setRate (0.05f + mot * 0.25f, ctlRate);
@@ -811,6 +876,7 @@ private:
             }
         numVoices = vi;
         voiceNorm = 1.f / std::sqrt ((float) juce::jmax (1, numVoices));
+        if (isEnsemble()) controlEnsemble (det, mot, wid);
 
         switch (drnVoice)
         {
@@ -836,29 +902,15 @@ private:
                 break;
             }
             case ad::Strings:
-                droneFilter (350.f * std::exp2 (tone * 4.6f + 0.25f * swellDr.cur * mot), 0.8f);
-                bowAmt = 0.03f * (0.7f + 0.3f * swell) * (0.5f + tone);
+                droneFilter (900.f * std::exp2 (tone * 3.5f + 0.25f * swellDr.cur * mot), 0.6f);
+                bowAmt = 0.012f * (0.7f + 0.3f * swell) * (0.4f + tone);
+                bowIn += (1.f - bowIn) * (1.f - std::exp (-1.f / (0.9f * bowTc * ctlRate)));   // the section bows in over about a second (played: a quarter)
                 break;
             case ad::Choir: case ad::Angels:
-            {
-                // vowels (F1..F4) of an ensemble: a, o, u, e, i. Choir drifts between a, o, u and e; Angels between o and u (a soft "ooh")
-                static const float V[5][4] = { { 800, 1150, 2900, 3900 }, { 450, 800, 2830, 3800 }, { 325, 700, 2530, 3500 }, { 400, 1600, 2700, 3300 }, { 290, 1900, 2600, 3600 } };
-                const bool angels = drnVoice == ad::Angels;
-                vowelDr.setRate (0.04f + mot * 0.3f, ctlRate);
-                const float d = vowelDr.tick (rng) * 0.5f + 0.5f;
-                const float x = angels ? 1.f + d : d * 3.f;
-                const int a = juce::jlimit (0, 3, (int) x); const float fr = x - (float) a;
-                const float shift = std::exp2 ((tone - 0.5f) * (angels ? 0.5f : 0.8f));
-                for (int k = 0; k < 4; ++k)
-                {
-                    const float fk = (V[a][k] + (V[a + 1][k] - V[a][k]) * fr) * shift, q = 6.f + 2.5f * (float) k;
-                    formL[k].set (fk, q); formR[k].set (fk * 1.012f, q);
-                }
-                glotL.setLowpass (sr, (angels ? 650.f : 1500.f) * (1.f + tone)); glotR.a = glotL.a;
-                choirBreath = (angels ? 0.1f : 0.04f) + airAmt * 0.2f;
-                droneFilter (angels ? 3500.f + tone * 5000.f : 5000.f + tone * 6000.f, 0.6f);
+                controlVocalTracts (tone, mot);
+                droneFilter (drnVoice == ad::Angels ? 4200.f + tone * 6000.f : 5500.f + tone * 7000.f, 0.6f);
+                bowIn += (1.f - bowIn) * (1.f - std::exp (-1.f / (0.7f * bowTc * ctlRate)));
                 break;
-            }
             case ad::Pad:
                 padDr.setRate (0.04f + mot * 0.12f, ctlRate);
                 droneFilter (220.f * std::exp2 (tone * 5.2f + mot * 1.1f * padDr.tick (rng)), 0.95f);
@@ -1030,6 +1082,7 @@ private:
         float sheenL = 0, sheenR = 0;
         if (drnVoice == ad::Tanpura) tanpuraSample (xl, xr);
         else if (drnVoice == ad::Bowls) bowlsSample (xl, xr);
+        else if (isEnsemble()) ensembleSample (xl, xr);
         else
         {
             for (int i = 0; i < numVoices; ++i)
@@ -1097,21 +1150,15 @@ private:
         }
         switch (drnVoice)
         {
-            case ad::Choir: case ad::Angels:
-            {
-                // the voices through a throat (a gentle lowpass) and four vowel resonances, with some breath
-                static const float W[4] = { 1.f, 0.65f, 0.4f, 0.28f };
-                const float il = glotL.lp (xl) + rng.bi() * choirBreath * 0.3f, ir = glotR.lp (xr) + rng.bi() * choirBreath * 0.3f;
-                float yl = 0, yr = 0;
-                for (int k = 0; k < 4; ++k) { formL[k].tick (il); formR[k].tick (ir); yl += formL[k].band * W[k]; yr += formR[k].band * W[k]; }
-                xl = yl * 2.6f; xr = yr * 2.6f; break;
-            }
+            case ad::Choir: case ad::Angels: bowSm += (bowIn - bowSm) * 0.004f; xl *= bowSm; xr *= bowSm; break;   // (the vocal tracts are in ensembleSample)
             case ad::Strings:
             {
-                // bow noise, and the wooden body: an air resonance, a nasal dip and the bridge's brightness
+                // rosin on the strings (a little, following the bow), then the wooden bodies
                 bowL.tick (rng.bi()); bowR.tick (rng.bi());
                 xl += bowL.band * bowAmt; xr += bowR.band * bowAmt;
-                for (int k = 0; k < 3; ++k) { xl = bodyL[k].process (xl); xr = bodyR[k].process (xr); }
+                for (int k = 0; k < kBody; ++k) { xl = bodyL[k].process (xl); xr = bodyR[k].process (xr); }
+                bowSm += (bowIn - bowSm) * 0.004f;         // (smoothed: a new bow never clicks)
+                xl *= bowSm; xr *= bowSm;
                 break;
             }
             case ad::PipeOrgan:
@@ -1136,6 +1183,149 @@ private:
         shineSample (l, r);
         airSample (l, r);
     }
+    // ---- the ensemble: strings and choirs. Each note of the chord is played by kPl players / sung by kPl singers, each
+    //      with their own place in the section (detune and pan), a slow pitch drift, their own vibrato, a tiny jitter
+    //      and a bow / breath that comes and goes. That's what makes a section sound like people, not one oscillator.
+    bool isEnsemble() const { return drnVoice == ad::Strings || drnVoice == ad::Choir || drnVoice == ad::Angels; }
+
+    void controlEnsemble (float det, float mot, float wid)
+    {
+        const bool str = drnVoice == ad::Strings, ang = drnVoice == ad::Angels;
+        const float spreadC = str ? 3.f + 16.f * det : ang ? 2.f + 9.f * det : 4.f + 14.f * det;     // the edge players' detune, cents
+        const float vibC = str ? 7.f + 18.f * mot : ang ? 6.f + 14.f * mot : 11.f + 24.f * mot;      // vibrato depth, cents
+        const float jitC = str ? 2.f : 4.5f;                                                             // the hand's / voice's unsteadiness
+        const float ampD = str ? 0.18f : 0.24f;                                                          // bow pressure / breath swings
+        for (int k = 0; k < numNotes; ++k)
+        {
+            const float mk = drnMidi + (float) interval[k];
+            for (int j = 0; j < kPl; ++j)
+            {
+                auto& q = ens[k][j];
+                q.drift.setRate (0.06f + 0.12f * mot, ctlRate); q.adr.setRate (0.08f + 0.25f * mot, ctlRate); q.vdr.setRate (0.05f + 0.1f * mot, ctlRate);
+                q.vph = wrap01 (q.vph + q.vrate * (0.97f + 0.06f * q.vdr.cur) / ctlRate);
+                q.jit += (rng.bi() - q.jit) * 0.06f;                                                     // a fast, small random wobble
+                const float vib = sin01 (q.vph) * vibC * q.vdep * (0.7f + 0.3f * q.vdr.tick (rng));
+                const float cents = q.dpos * spreadC + q.drift.tick (rng) * (1.5f + 4.f * det) + vib + q.jit * jitC;
+                const bool upper = ang && j >= kPl - 2;                                                  // two angels sing the octave above
+                const float f = midiHz (mk + cents * 0.01f + (upper ? 12.f : 0.f));
+                q.inc = juce::jmin (f / sr, 0.45f);
+                q.gain = f < sr * 0.42f ? (1.f + ampD * q.adr.tick (rng)) * (upper ? 0.45f : 1.f) : 0.f;
+                const float pan = 0.5f + 0.45f * wid * (k % 2 == 0 ? q.pos : -q.pos);
+                q.pl = std::sqrt (1.f - pan); q.pr = std::sqrt (pan);
+            }
+        }
+        ensNorm = 1.f / std::sqrt ((float) (numNotes * kPl));
+        // the glottal pulse: a longer, softer closing for angels; TONE makes the closing sharper (brighter)
+        const float tone = drnTone;
+        gTp = ang ? 0.5f : 0.42f; gTn = ang ? 0.3f - 0.08f * tone : 0.24f - 0.12f * tone;
+        gC = gTp + gTn; gRise = gTn / gTp;
+        choirBreath = (ang ? 0.11f : 0.05f) + airAmt * 0.25f;
+    }
+
+    /** Vocal tracts for the choir: five formants (frequency, level, bandwidth) for the vowels a, e, i, o, u of a bass,
+        tenor, alto and soprano (the classic tables). The voice type follows the drone's register; the choir drifts
+        through a, o, u, e; angels between o and u. Two groups of singers have a slightly different tract (about 8 %). */
+    void controlVocalTracts (float tone, float mot)
+    {
+        static const float F[4][5][5] = {
+            { { 600, 1040, 2250, 2450, 2750 }, { 400, 1620, 2400, 2800, 3100 }, { 250, 1750, 2600, 3050, 3340 }, { 400, 750, 2400, 2600, 2900 }, { 350, 600, 2400, 2675, 2950 } },
+            { { 650, 1080, 2650, 2900, 3250 }, { 400, 1700, 2600, 3200, 3580 }, { 290, 1870, 2800, 3250, 3540 }, { 400, 800, 2600, 2800, 3000 }, { 350, 600, 2700, 2900, 3300 } },
+            { { 800, 1150, 2800, 3500, 4950 }, { 400, 1600, 2700, 3300, 4950 }, { 350, 1700, 2700, 3700, 4950 }, { 450, 800, 2830, 3500, 4950 }, { 325, 700, 2530, 3500, 4950 } },
+            { { 800, 1150, 2900, 3900, 4950 }, { 350, 2000, 2800, 3600, 4950 }, { 270, 2140, 2950, 3900, 4950 }, { 450, 800, 2830, 3800, 4950 }, { 325, 700, 2700, 3800, 4950 } } };
+        static const float A[4][5][5] = {
+            { { 0, -7, -9, -9, -20 }, { 0, -12, -9, -12, -18 }, { 0, -30, -16, -22, -28 }, { 0, -11, -21, -20, -40 }, { 0, -20, -32, -28, -36 } },
+            { { 0, -6, -7, -8, -22 }, { 0, -14, -12, -14, -20 }, { 0, -15, -18, -20, -30 }, { 0, -10, -12, -12, -26 }, { 0, -20, -17, -14, -26 } },
+            { { 0, -4, -20, -36, -60 }, { 0, -24, -30, -35, -60 }, { 0, -20, -30, -36, -60 }, { 0, -9, -16, -28, -55 }, { 0, -12, -30, -40, -64 } },
+            { { 0, -6, -32, -20, -50 }, { 0, -20, -15, -40, -56 }, { 0, -12, -26, -26, -44 }, { 0, -11, -22, -22, -50 }, { 0, -16, -35, -40, -60 } } };
+        static const float B[4][5][5] = {
+            { { 60, 70, 110, 120, 130 }, { 40, 80, 100, 120, 120 }, { 60, 90, 100, 120, 120 }, { 40, 80, 100, 120, 120 }, { 40, 80, 100, 120, 120 } },
+            { { 80, 90, 120, 130, 140 }, { 70, 80, 100, 120, 120 }, { 40, 90, 100, 120, 120 }, { 40, 80, 100, 120, 120 }, { 40, 60, 100, 120, 120 } },
+            { { 80, 90, 120, 130, 140 }, { 60, 80, 120, 150, 200 }, { 50, 100, 120, 150, 200 }, { 70, 80, 100, 130, 135 }, { 50, 60, 170, 180, 200 } },
+            { { 80, 90, 120, 130, 140 }, { 60, 100, 120, 150, 200 }, { 60, 90, 100, 120, 120 }, { 70, 80, 100, 130, 135 }, { 50, 60, 170, 180, 200 } } };
+        static const int choirPath[4] = { 0, 3, 4, 1 };          // a, o, u, e
+        const bool ang = drnVoice == ad::Angels;
+        // the voice type from the register: bass up to about E2, tenor, alto, soprano from about G4 (angels: alto and up)
+        float vt = clampf ((drnMidi - 40.f) / 9.f, 0.f, 3.f);
+        if (ang) vt = juce::jmax (2.f, vt);
+        const int ta = juce::jmin (2, (int) vt); const float tf = vt - (float) ta;
+        // the vowel
+        vowelDr.setRate (0.04f + mot * 0.3f, ctlRate);
+        const float d = vowelDr.tick (rng) * 0.5f + 0.5f;
+        int va, vb; float vf;
+        if (ang) { va = 3; vb = 4; vf = d; }
+        else { const float x = d * 3.f; const int i = juce::jmin (2, (int) x); va = choirPath[i]; vb = choirPath[i + 1]; vf = x - (float) i; }
+        const float shift = std::exp2 ((tone - 0.5f) * 0.3f);
+        for (int f = 0; f < 5; ++f)
+        {
+            const auto mix = [&] (const float (&T)[4][5][5]) {
+                const float a = T[ta][va][f] + (T[ta][vb][f] - T[ta][va][f]) * vf, b = T[ta + 1][va][f] + (T[ta + 1][vb][f] - T[ta + 1][va][f]) * vf;
+                return a + (b - a) * tf; };
+            const float fr = mix (F) * shift, bw = mix (B) * (1.f + 0.15f * (float) f * mot), amp = std::pow (10.f, mix (A) / 20.f);
+            for (int g = 0; g < 2; ++g)
+            {
+                const float sc = g == 0 ? 0.97f : 1.05f;               // two groups: a slightly longer and a slightly shorter tract
+                const float ff = juce::jmin (sr * 0.45f, fr * sc), q = juce::jmax (0.7f, ff / bw);
+                chF[g][0][f].set (ff, q); chF[g][1][f].set (juce::jmin (sr * 0.45f, ff * 1.012f), q);
+                chG[g][f] = amp / q;                                    // the band output peaks at Q: this makes it the table's level
+            }
+        }
+    }
+
+    /** One period of the glottal flow's derivative (Rosenberg's pulse): a gentle opening, a sharp closing (band-limited)
+        and a closed part. Returns it (about -1 .. 0.6) and the flow itself (0..1, for the breath). */
+    inline float glottal (float ph, float inc, float& flow) const
+    {
+        float d;
+        if (ph < gTp) { const float x = ph / gTp; flow = 0.5f - 0.5f * sin01 (x * 0.5f + 0.25f); d = gRise * sin01 (x * 0.5f); }
+        else if (ph < gC) { const float x = (ph - gTp) / gTn; flow = sin01 (x * 0.25f + 0.25f); d = -sin01 (x * 0.25f); }
+        else { flow = 0.f; d = 0.f; }
+        return d + 0.5f * blep (wrap01 (ph - gC), inc);         // the closing ends in a step up of 1: smooth it like a saw's
+    }
+
+    inline void ensembleSample (float& xl, float& xr)
+    {
+        if (drnVoice == ad::Strings)
+        {
+            for (int k = 0; k < numNotes; ++k)
+                for (int j = 0; j < kPl; ++j)
+                {
+                    auto& q = ens[k][j];
+                    if (q.gain <= 0.f) continue;
+                    q.ph += q.inc; if (q.ph >= 1.f) q.ph -= 1.f;
+                    q.amp += (q.gain - q.amp) * 0.0005f;
+                    const float s = saw (q.ph, q.inc) * q.amp;              // a bowed string's Helmholtz motion
+                    xl += s * q.pl; xr += s * q.pr;
+                }
+            xl *= ensNorm * 0.55f; xr *= ensNorm * 0.55f;
+            return;
+        }
+        // choirs: each singer's glottis, with breath on the open part of the cycle, into their group's vocal tract
+        float in[2][2] = { { 0, 0 }, { 0, 0 } };
+        for (int k = 0; k < numNotes; ++k)
+        {
+            const float n0 = rng.bi() * choirBreath, n1 = rng.bi() * choirBreath;     // breath: one noise for each group of the note
+            for (int j = 0; j < kPl; ++j)
+            {
+                auto& q = ens[k][j];
+                if (q.gain <= 0.f) continue;
+                q.ph += q.inc; if (q.ph >= 1.f) q.ph -= 1.f;
+                q.amp += (q.gain - q.amp) * 0.0005f;
+                float flow;
+                const float s = (glottal (q.ph, q.inc, flow) + (j & 1 ? n1 : n0) * (0.3f + flow)) * q.amp;
+                const int g = j & 1;
+                in[g][0] += s * q.pl; in[g][1] += s * q.pr;
+            }
+        }
+        float yl = 0, yr = 0;
+        for (int g = 0; g < 2; ++g)
+            for (int f = 0; f < 5; ++f)
+            {
+                chF[g][0][f].tick (in[g][0]); chF[g][1][f].tick (in[g][1]);
+                yl += chF[g][0][f].band * chG[g][f]; yr += chF[g][1][f].band * chG[g][f];
+            }
+        xl = yl * ensNorm * 3.f; xr = yr * ensNorm * 3.f;
+    }
+
     // SHINE: the notes an octave and two up, softly glinting (not the Shepard tones: they have no notes to shine)
     inline void shineSample (float& l, float& r)
     {
@@ -1327,12 +1517,21 @@ private:
             }
             case ad::Shimmer:
             {
-                // a grain of glass: a high, soft tone from the scale's pentatonic (it used to take the major one in every key)
+                // a grain of glass from the scale's pentatonic: bowed (a slow swell) or struck (a glint of FM on the attack),
+                // a pair a few cents apart (so it shimmers as it rings), its octave and twelfth, and a soft flutter
                 auto& e = *takeEvent(); e = {}; e.kind = ad::Shimmer;
                 const float note = keyNote (72 + 12 * (int) (texTn * 2.f + 0.5f * rng.uni()), (int) (rng.uni() * 4.99f));
-                e.inc = midiHz (note + (texC > 0.6f ? 0.5f * rng.bi() * (texC - 0.6f) * 2.f : 0.f)) / sr;
-                e.len = (int) ((0.15f + 0.9f * rng.uni()) * sr); e.f0 = 0.08f + 0.35f * rng.uni();   // attack share
-                e.amp = 0.25f + 0.45f * rng.uni(); setPan (e, pan); e.send = 1.1f; break;
+                const bool spark = rng.uni() < 0.22f;                                      // now and then a tiny spark an octave up
+                const float f = midiHz (note + (spark ? 12.f : 0.f) + (texC > 0.6f ? 0.5f * rng.bi() * (texC - 0.6f) * 2.f : 0.f));
+                e.inc = f / sr; e.inc2 = e.inc * std::exp2 ((3.f + 6.f * rng.uni()) / 1200.f);
+                const bool struck = spark || rng.uni() < 0.45f;
+                e.len = (int) ((spark ? 0.25f + 0.5f * rng.uni() : 0.5f + 2.f * rng.uni()) * sr);
+                e.f0 = struck ? 0.004f + 0.01f * rng.uni() : 0.12f + 0.3f * rng.uni();   // attack share
+                e.f1 = struck ? 0.18f + 0.25f * rng.uni() : 0.05f;                          // the glint (FM index), dies away fast
+                e.dec = std::exp (-1.f / ((0.03f + 0.05f * rng.uni()) * sr));
+                e.x1 = (5.f + 6.f * rng.uni()) / sr; e.x2 = rng.uni();                      // flutter rate and phase
+                e.ph = rng.uni(); e.ph2 = rng.uni();
+                e.amp = (0.25f + 0.45f * rng.uni()) * (spark ? 0.6f : 1.f); setPan (e, pan); e.send = 1.25f; break;
             }
             case ad::Whispers:
             {
@@ -1620,11 +1819,15 @@ private:
             }
             case ad::Shimmer:
             {
-                e.ph = wrap01 (e.ph + e.inc);
+                e.ph = wrap01 (e.ph + e.inc); e.ph2 = wrap01 (e.ph2 + e.inc2); e.x2 = wrap01 (e.x2 + e.x1);
                 const float u = (float) e.age / (float) juce::jmax (1, e.len);
                 if (u >= 1.f) break;
-                const float env = u < e.f0 ? std::sin (kPi * 0.5f * u / e.f0) : std::pow ((1.f - u) / (1.f - e.f0), 2.f);
-                s = (sin01 (e.ph) + 0.15f * sin01 (wrap01 (e.ph * 2.01f))) * env * e.amp * 0.5f; break;
+                const float w = (1.f - u) / (1.f - e.f0);
+                const float env = u < e.f0 ? std::sin (kPi * 0.5f * u / e.f0) : w * w * (0.4f + 0.6f * w);
+                const float a = sin01 (wrap01 (e.ph + e.f1 * sin01 (wrap01 (e.ph * 3.f))));   // the glint: a 3:1 FM bell, fading
+                e.f1 *= e.dec;
+                s = 0.5f * (a + sin01 (e.ph2)) + 0.2f * sin01 (wrap01 (e.ph * 2.f + 0.13f)) + 0.07f * sin01 (wrap01 (e.ph2 * 3.f));
+                s *= env * e.amp * 0.36f * (1.f + 0.16f * sin01 (e.x2)); break;
             }
             case ad::Whispers:
             {
@@ -1783,64 +1986,41 @@ private:
     }
 
     // ======================================================================== SPACE
-    static constexpr float kBaseMs[kLines] = { 37.1f, 41.3f, 47.9f, 53.3f, 59.7f, 67.1f, 73.9f, 79.3f };
-    static constexpr float kMaxScale = 2.6f;
+    // the tank's size range (LushTank's 0..1) and its output level, so SPACE sits where the old FDN did
+    static constexpr float kTankOut = 1.f, kShimFb = 1.f;
 
     void controlSpace (const AtmosParams& p)
     {
         const float size = p.get (ad::size) * 0.01f, mix = p.get (ad::space) * 0.01f;
         const bool frz = p.on (ad::freeze);
-        const float scale = 0.45f * std::pow (kMaxScale / 0.45f, size);
         const float t60 = 1.2f * std::pow (25.f, size);
-        for (int j = 0; j < kLines; ++j)
+        const float dampHz = (9500.f - 4500.f * size) * std::exp2 (p.get (ad::tone) * 0.006f);
+        if (std::abs (size - tankSize) > 1.0e-4f || std::abs (dampHz - tankDamp) > 0.5f || frz != tankFrz || ! tankSet)
         {
-            lineLen[j] = kBaseMs[j] * 0.001f * scale * sr;
-            const float g = std::pow (10.f, -3.f * lineLen[j] / (t60 * sr));
-            lineG[j] += ((frz ? 1.f : g) - lineG[j]) * 0.05f;
-            damp[j].setLowpass (sr, frz ? 18000.f : (9000.f - 4500.f * size) * std::exp2 (p.get (ad::tone) * 0.006f));
+            // a big hall's worth of diffusion, slow modulation and a little drift (the tail never rings on one note)
+            tank.set (0.15f + 0.85f * size, t60, dampHz, 14000.f, 0.5f, 0.75f, 0.35f, frz);
+            tankSize = size; tankDamp = dampHz; tankFrz = frz; tankSet = true;
+            tankOut = kTankOut * (1.f - 0.2f * smooth01 (size, 0.55f, 1.f));     // the longest tails build up: about -2 dB at the top
         }
         inSm += ((frz ? 0.f : 1.f) - inSm) * 0.08f;
         wetGain = mix * 1.1f; dryGain = 1.f - mix * 0.45f;
-        modPh[0] = wrap01 (modPh[0] + 0.23f / ctlRate); modPh[1] = wrap01 (modPh[1] + 0.31f / ctlRate);
-        modA = sin01 (modPh[0]) * 10.f; modB = sin01 (modPh[1]) * 10.f;
-        diffLen = 0.0045f * sr * (0.6f + size);
         shimAmt = p.get (ad::shimmer) * 0.01f;
     }
 
     inline void spaceSample (float inL, float inR, float& outL_, float& outR_)
     {
-        if (wetGain < 0.0005f && ! (inSm < 0.5f)) { outL_ = outR_ = 0; for (auto& l : line) l.push (0.f); shimIn = 0; return; }
-        // SHIMMER: what the space gives back, an octave up (two read heads sweeping through 50 ms, crossfaded), fed into it
-        // again: every pass rises another octave until the damping takes it. FREEZE closes the input, so it can't build up.
-        float sh = 0;
+        if (wetGain < 0.0005f && ! (inSm < 0.5f)) { float a, b; tank.tick (0.f, a, b); outL_ = outR_ = 0; shimFb = 0; return; }   // (the tail keeps dying away)
+        // SHIMMER: the tail without its lows, an octave up through two grain shifters a hair apart, fed back into the
+        // tank: every pass rises another octave until the damping takes it. FREEZE closes the input, so it can't build up.
+        float wl, wr;
+        tank.tick ((0.5f * (inL + inR) + shimFb) * inSm, wl, wr);
         if (shimAmt > 0.001f)
         {
-            shimLine.push (shimIn);
-            shimPh = wrap01 (shimPh + 1.f / shimW);
-            const float pa = shimPh, pb = wrap01 (shimPh + 0.5f);
-            const float ya = shimLine.readLinear (2.f + shimW * (1.f - pa)), yb = shimLine.readLinear (2.f + shimW * (1.f - pb));
-            sh = ya * sin01 (pa * 0.5f) + yb * sin01 (pb * 0.5f);                  // half-sine windows: constant power
-            sh = shimLp.lp (sh); sh -= shimHp.lp (sh);
-            sh = fastTanh (sh * 1.5f) * (0.62f * shimAmt);
+            float s = shimLp.lp (0.5f * (wl + wr)); s -= shimHp.lp (s);
+            shimFb = lushLimit ((shA.process (s) + shB.process (s)) * (0.31f * kShimFb * shimAmt));
         }
-        float a = (inL + sh) * inSm, b = (inR + sh) * inSm;
-        for (int k = 0; k < 3; ++k) { a = diffL[k].process (a, diffLen * (1.f + 0.31f * (float) k), 0.6f); b = diffR[k].process (b, diffLen * (1.13f + 0.29f * (float) k), 0.6f); }
-        float x[kLines];
-        for (int j = 0; j < kLines; ++j)
-        {
-            const float d = lineLen[j] + (j == 0 ? modA : j == 5 ? modB : 0.f);
-            x[j] = damp[j].lp (line[j].readLinear (d));
-        }
-        float sum = 0; for (float v : x) sum += v;
-        const float h = sum * (2.f / (float) kLines);
-        for (int j = 0; j < kLines; ++j)
-        {
-            const float in = j < 4 ? a : b;
-            line[j].push (in * 0.5f + (x[j] - h) * lineG[j]);
-        }
-        outL_ = (x[0] + x[2] + x[4] + x[6]) * 0.5f;
-        outR_ = (x[1] + x[3] + x[5] + x[7]) * 0.5f;
-        shimIn = 0.5f * (outL_ + outR_);
+        else shimFb = 0;
+        outL_ = wl * tankOut; outR_ = wr * tankOut;
     }
 
     // ======================================================================== FOLLOW
@@ -1854,24 +2034,20 @@ private:
     void panic()
     {
         lowShL.reset(); lowShR.reset(); hiShL.reset(); hiShR.reset(); dcL.reset(); dcR.reset();
-        for (auto& d : damp) d.reset();
-        for (auto& a : diffL) a.clear();
-        for (auto& a : diffR) a.clear();
         crush = { 0, 0 };
-        for (auto& l : line) l.clear();
+        tank.clear(); shA.reset(); shB.reset();
         for (auto& e : ev) e.kind = -1;
         for (auto& d : drops) d.on = false;
         for (auto& b : bubbles) b.on = false;
-        shimLine.clear(); shimIn = 0; scanLine.clear(); hornLine.clear();
+        shimFb = 0; scanLine.clear(); hornLine.clear();
         for (auto& t : tan) { t.line.clear(); t.z = 0; t.exN = 0; t.jw.reset(); }
-        for (int k = 0; k < 3; ++k) { bodyL[k].reset(); bodyR[k].reset(); }
+        for (int k = 0; k < kBody; ++k) { bodyL[k].reset(); bodyR[k].reset(); }
         for (int k = 0; k < 2; ++k) { reedL[k].reset(); reedR[k].reset(); }
         for (auto* s : { &airL, &airR, &bowL, &bowR }) s->reset();
         for (auto& f : chiffF) f.reset();
+        for (auto& g : chF) for (auto& side : g) for (auto& f : side) f.reset();
         pinkL = pinkR = {}; brL = brR = brT = brT2 = 0;
         for (auto* s : { &bpL, &bpR, &whL, &whR, &f1L, &f1R, &f2L, &f2R, &rumL, &rumR, &dLpL, &dLpR, &crkBp }) s->reset();
-        for (auto& f : formL) f.reset();
-        for (auto& f : formR) f.reset();
     }
 
     // Overall trim: a typical scene at LEVEL -6 dB sits around -30 dBFS, well under the guitar (presets aim at -26).
@@ -1880,9 +2056,31 @@ private:
     //                                               Hiss  Wind  Rain  Surf  Rumble Static Breath Brook Night Forest SoftRain Underwater Air
     static constexpr float kBedNorm[ad::kBedTypes] = { 1.0f, 0.9f, 1.0f, 0.9f, 0.7f,  1.6f,  0.65f, 1.55f, 2.5f, 0.54f, 2.0f,    0.86f,     1.7f };
     //                                               Organ Strings Choir Glass Abyss Descent Ascent PipeOrgan Pad  Angels Tanpura Bowls Harmonium Flute
-    static constexpr float kDrnNorm[ad::kVoices]   = { 3.3f, 2.0f,   0.55f, 1.1f, 0.6f, 1.4f,  1.4f,  2.6f,     2.1f, 1.5f,  2.7f,   2.45f, 1.7f,    1.56f };
+    static constexpr float kDrnNorm[ad::kVoices]   = { 3.3f, 1.96f,  3.55f, 1.1f, 0.6f, 1.4f,  1.4f,  2.6f,     2.1f, 4.48f, 2.7f,   2.45f, 1.7f,    1.56f };
     //                                               Vinyl Fire Drips Metal Shimmer Whispers Heartbeat Knocks Moans Flesh Chimes Birds MusicBox Bells Harp Stars Kalimba Leaves
-    static constexpr float kTexNorm[ad::kTextures] = { 4.0f, 0.9f, 1.4f, 3.f,  1.2f,   0.9f,    0.7f,     1.1f,  1.f,  3.f,  0.52f, 1.66f, 0.66f,   1.0f, 0.58f, 0.86f, 0.82f, 0.88f };
+    static constexpr float kTexNorm[ad::kTextures] = { 4.0f, 0.9f, 1.4f, 3.f,  1.77f,  0.9f,    0.7f,     1.1f,  1.f,  3.f,  0.52f, 1.66f, 0.66f,   1.0f, 0.58f, 0.86f, 0.82f, 0.88f };
+
+    /** The space's shimmer shifter: four read heads a quarter window apart, each faded by a Hann window (the four
+        always add up to the same level), cubic reads. Much smoother than two heads: no 15 Hz flutter, no clicks. */
+    struct ShimmerShifter
+    {
+        void prepare (double sampleRate, float windowMs) { win = (float) (sampleRate * windowMs * 0.001); line.prepare ((int) (win * 2.5f) + 64); reset(); }
+        void reset()                     { line.clear(); ph = 0.f; }
+        void setRatio (float r)          { step = (1.f - r) / win; }
+        inline float process (float x)
+        {
+            line.push (x);
+            ph += step; ph -= std::floor (ph);
+            float y = 0;
+            for (int h = 0; h < 4; ++h)
+            {
+                float p = ph + 0.25f * (float) h; p -= std::floor (p);
+                y += line.readCubic (p * win + 2.f) * (0.5f - 0.5f * sin01 (wrap01 (p + 0.25f)));   // Hann: 0.5 - 0.5 cos(2 pi p)
+            }
+            return y * 0.5f;
+        }
+        DelayLine line; float win = 3000, ph = 0, step = 0;
+    };
 
     // ======================================================================== state
     const AtmosParams* prm = nullptr;
@@ -1928,13 +2126,19 @@ private:
     struct Voice { float ph = 0, ph2 = 0, ph3 = 0, inc = 0, inc2 = 0, amp = 1, vph = 0, vrate = 5.f, pl = 0.7f, pr = 0.7f; int u = 1; Drift drift; Svf bn; } voice[kNotes * kUni];
     struct Shep { float ph[kShep] {}, inc[kShep] {}, amp[kShep] {}, pan[kShep] {}; } shep[kNotes];
     float shepPos = 0.5f;
-    Svf formL[4], formR[4], dLpL, dLpR;
-    OnePole glotL, glotR; float choirBreath = 0.04f;                               // choir, angels
+    Svf dLpL, dLpR;
+    float choirBreath = 0.04f;                                                     // choir, angels
     float drawbar[9] {}, hornHz = 0, drumHz = 0, hornTh = 0, drumTh = 0.5f, scanPh = 0, scanDepth = 0;   // tonewheel organ
     DelayLine scanLine, hornLine; OnePole lesLp;
     float principal = 0, rank4 = 0, rank2 = 0, bourdon = 0, tremPh = 0, tremAm = 1, tremPitch = 0, chiffEnv[kNotes] {}, chiffAmt = 0, windAmt = 0;   // pipe organ
     Svf chiffF[kNotes]; OnePole windHp;
-    float bowAmt = 0; Svf bowL, bowR; Biquad bodyL[3], bodyR[3];                  // strings
+    float bowAmt = 0; Svf bowL, bowR; static constexpr int kBody = 10; Biquad bodyL[kBody], bodyR[kBody];   // strings
+    struct Player { float ph = 0, inc = 0, pos = 0, dpos = 0, vph = 0, vrate = 5.f, vdep = 1, jit = 0, amp = 1, gain = 1, pl = 0.7f, pr = 0.7f; Drift drift, adr, vdr; };
+    Player ens[kNotes][kPl];                                                        // the ensemble (strings, choir, angels)
+    float ensNorm = 0.2f, bowIn = 1, bowSm = 1, bowTc = 1;
+    float midiGate = 1, velSm = 1; bool midiHeld = false; int serialWas = 0, playedNum = 0, playedIv[4] {};   // MIDI playing
+    Svf chF[2][2][5]; float chG[2][5] {};                                          // the choirs' vocal tracts: group, side, formant
+    float gTp = 0.42f, gTn = 0.2f, gC = 0.62f, gRise = 0.5f;                       // the glottal pulse's shape
     float bellowsPh = 0, bellowsAm = 1, bellowsPitch = 0; Biquad reedL[2], reedR[2];   // harmonium
     float fluteH2 = 0.2f, fluteH3 = 0, fluteBreath = 0.4f;                         // flute
     struct TString { DelayLine line; float D = 100, g = 0.999f, a = 0.2f, z = 0, ex = 0, jEnv = 0, pl = 0.7f, pr = 0.7f; int exN = 0; OnePole exLp; Svf jw; } tan[4];
@@ -1950,8 +2154,7 @@ private:
     OnePole texLp, roarLp, roarLp2, vinHp; Drift roarDr; float brT2 = 0; float roarAmp = 0, vinylRate = 0, vinylClick = 0, vinylT = 0;
 
     // space
-    DelayLine line[kLines]; OnePole damp[kLines]; Allpass diffL[3], diffR[3];
-    float lineLen[kLines] {}, lineG[kLines] {}, modPh[2] {}, modA = 0, modB = 0, diffLen = 200, wetGain = 0, dryGain = 1;
-    DelayLine shimLine; OnePole shimHp, shimLp; float shimAmt = 0, shimPh = 0, shimW = 2400, shimIn = 0;
+    LushTank tank; float wetGain = 0, dryGain = 1, tankSize = -1, tankDamp = 0, tankOut = 1; bool tankFrz = false, tankSet = false;
+    ShimmerShifter shA, shB; OnePole shimHp, shimLp; float shimAmt = 0, shimFb = 0;
 };
 } // namespace obs::dsp

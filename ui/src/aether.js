@@ -23,6 +23,9 @@
 const K = window.__sirenKit; if (!K) return;
 const { el, P, S, set, onChange, on, fmt, toN, toV, clamp, knob, toggle, chip, seg, mknob, sel, pushBtn, section, IC, hidpi, tc, FONT, dev, SP } = K;
 const inPlugin = K.inPlugin;
+/* OBSIDIAN AMBIENCE: the same page as its own VST3 instrument (ambience/ builds it with window.OBS_AMBIENCE set):
+   played from the piano roll (VOICE: poly / mono / legato), CHARACTER on the output, WIDTH in the SPACE card */
+const AMB = !!window.OBS_AMBIENCE;
 
 /* ------------------------------------------------------------ names */
 const BEDS = ['HISS', 'WIND', 'RAIN', 'SURF', 'RUMBLE', 'STATIC', 'BREATH', 'BROOK', 'NIGHT', 'FOREST', 'SOFT RAIN', 'UNDERSEA', 'AIR'];
@@ -41,6 +44,10 @@ S['ui.mood'] = 1;
 try { const x = localStorage.getItem('obs.aetherMood'); if (x != null && +x >= 0 && +x <= 4) S['ui.mood'] = Math.round(+x); } catch (_) {}
 onChange((id, v) => { if (id === 'ui.mood') try { localStorage.setItem('obs.aetherMood', String(v)); } catch (_) {} });
 const mood = () => Math.round(S['ui.mood']);
+if (AMB) {
+  P['amb.voice'] = { id: 'amb.voice', type: 'choice', min: 0, max: 2, def: 0, skew: 1, unit: '', opts: ['Poly', 'Mono', 'Legato'] }; S['amb.voice'] = 0;
+  P['amb.char'] = { id: 'amb.char', type: 'choice', min: 0, max: 3, def: 0, skew: 1, unit: '', opts: ['Clean', 'Analog', '8-bit', 'VHS'] }; S['amb.char'] = 0;
+}
 
 /* what the knobs do for each kind of bed, voice and texture (labels follow the type) */
 const BED_INFO = [
@@ -152,16 +159,23 @@ const ICA = {
 /* ---- top strip ---- */
 const strip = el('div', 'sy-top sy-aether'); dev.appendChild(strip);
 const powerW = pushBtn(() => on('atm.on') && K.isPowered(), v => { set('atm.on', v ? 1 : 0, 'ui'); if (window.obsSynth && window.obsSynth.sendNow) window.obsSynth.sendNow('atm.on'); if (v && K.tabOn) K.tabOn('syn.power'); },
-  'POWER', K.PWR_IC, 'ON', 'OFF', 'AETHER on / off (SIREN keeps playing; double-click the SYNTH tab to bypass both)');
+  'POWER', K.PWR_IC, 'ON', 'OFF', AMB ? 'Obsidian Ambience on / off' : 'AETHER on / off (SIREN keeps playing; double-click the SYNTH tab to bypass both)');
 const freezeW = pushBtn(() => on('atm.freeze'), v => set('atm.freeze', v ? 1 : 0, 'ui'), 'FREEZE', ICA.freeze, 'HELD', 'OFF', 'Holds what is in the space, forever, and lets nothing new in');
 const disp = el('div', 'sy-led ae-disp', '<span class="k"></span><span class="tn"></span><div class="rows">' +
   ['NOISE', 'DRONE', 'EVENT'].map((l, i) => '<div class="r" style="--lc:' + ['var(--a-bed)', 'var(--a-drn)', 'var(--a-tex)'][i] + '"><b>' + l + '</b><u></u><i><em></em></i></div>').join('') + '</div>');
 const dispW = el('div', 'sy-hw'); dispW.appendChild(disp);
-K.stripGroups(strip, [powerW,
-  mknob('atm.evolve', 'EVOLVE', { tip: 'Every layer slowly drifts by itself: nothing stays the same for long' }),
+const evolveW = mknob('atm.evolve', 'EVOLVE', { tip: 'Every layer slowly drifts by itself: nothing stays the same for long' });
+const moodW = sel('ui.mood', 'MOOD', MOODS, { span: 200, tip: 'The kind of world SUMMON and the dice make: calm nature .. dream .. eerie .. dread .. horror. The SCENES are made by hand.' });
+if (AMB) K.stripGroups(strip, [powerW, evolveW,
+  sel('amb.voice', 'VOICE', ['POLY', 'MONO', 'LEGATO'], { span: 150, tip: 'POLY: one key plays the CHORD, more keys play your own chord · MONO: the newest key · LEGATO: glides from key to key without bowing again' }),
+  moodW, freezeW], dispW, [
+  sel('amb.char', 'CHARACTER', ['CLEAN', 'ANALOG', '8-BIT', 'VHS'], { span: 180, tip: 'Clean, warm analog drift, chiptune grit, or a worn tape (wow, flutter, hiss)' }),
+  mknob('atm.grit', 'GRIT', { tip: 'Dirt: saturation, and above halfway it rots (lower rate, fewer bits)' }),
+  mknob('atm.tone', 'TONE', { tip: 'Darker or brighter, all of it' }),
+  mknob('atm.level', 'OUTPUT', { tip: 'How loud it all is' })]);
+else K.stripGroups(strip, [powerW, evolveW,
   mknob('atm.follow', 'FOLLOW', { tip: 'Left: it ducks while you play and comes back when you stop. Right: your playing makes it swell.' }),
-  sel('ui.mood', 'MOOD', MOODS, { span: 200, tip: 'The kind of world SUMMON and the dice make: calm nature .. dream .. eerie .. dread .. horror. The SCENES are made by hand.' }),
-  freezeW], dispW, [
+  moodW, freezeW], dispW, [
   mknob('atm.width', 'WIDTH', { tip: 'How wide it spreads around you' }),
   mknob('atm.grit', 'GRIT', { tip: 'Dirt: saturation, and above halfway it rots (lower rate, fewer bits)' }),
   mknob('atm.tone', 'TONE', { tip: 'Darker or brighter, all of it' }),
@@ -206,7 +220,9 @@ cBed._b.append(bedGrid, bedVis, bedKnobs, bedHint);
 /* DRONE */
 const cDrn = section('DRONE', 340, 'var(--a-drn)', ascreen);
 const drnDice = diceBtn('Roll a new drone (follows the MOOD)', () => { keepUndo(); rollDrone(); markScene(); flash(); });
-cDrn._h.append(sub('a chord that hangs'), el('span', 'sy-sp'), chip('atm.drn.follow', 'FOLLOW', 'The drone moves to the note you play (otherwise it stays on SIREN\'s key)'), drnDice, toggle('atm.drn.on', 'Drone on'));
+cDrn._h.append(sub(AMB ? 'plays your keys' : 'a chord that hangs'), el('span', 'sy-sp'),
+  chip('atm.drn.follow', AMB ? 'MIDI' : 'FOLLOW', AMB ? 'On: the drone plays the keys you hold (piano roll or keyboard) and fades when you let go · Off: it hangs on its key by itself' : 'The drone moves to the note you play (otherwise it stays on SIREN\'s key)'),
+  drnDice, toggle('atm.drn.on', 'Drone on'));
 const drnGrid = grid('atm.drn.voice', VOICES, 7, true);
 const chordSeg = grid('atm.drn.chord', CHORDS, 8, true); chordSeg.classList.add('ae-chords');
 chordSeg.title = 'The chord the drone holds: one note, fifths, majors, sevenths, ninths, wide open, or a dread cluster';
@@ -240,6 +256,7 @@ const voidKnobs = el('div', 'sy-knobs');
 voidKnobs.append(knob('atm.size', { label: 'SIZE', size: 34, tip: 'From a room to an endless void (the tail it leaves)' }),
   knob('atm.space', { label: 'SPACE', size: 34, tip: 'How much of it is in the space' }),
   knob('atm.shimmer', { label: 'SHIMMER', size: 34, tip: 'The space rises an octave as it rings: a halo over everything (needs SPACE)' }));
+if (AMB) voidKnobs.append(knob('atm.width', { label: 'WIDTH', size: 34, tip: 'How wide it spreads around you' }));
 cVoid._b.append(voidVis, voidKnobs);
 
 const flashAe = () => { ascreen.classList.remove('sy-flash'); void ascreen.offsetWidth; ascreen.classList.add('sy-flash'); };
@@ -252,11 +269,11 @@ scBtn.title = 'Ready-made atmospheres';
 const scNav = el('div', 'sy-prnav', '<button aria-label="Previous scene">' + IC.prev + '</button><button aria-label="Next scene">' + IC.next + '</button>');
 const scWrap = el('div', 'sy-prwrap'); scWrap.append(scBtn, scNav);
 const mist = '<svg viewBox="0 0 380 24" preserveAspectRatio="none"><path d="' + Array.from({ length: 77 }, (_, i) => (i ? 'L' : 'M') + (i * 5) + ' ' + (12 + (Math.sin(i * .21) * 5 + Math.sin(i * .67 + 1) * 3) * Math.pow(i / 76, 1.3)).toFixed(1)).join(' ') + '" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
-const abadge = el('div', 'sy-badge ae-badge', '<b>AETHER</b><div class="pn" title="The loaded scene"><i></i><u>DEFAULT</u><em></em></div>');
+const abadge = el('div', 'sy-badge ae-badge', '<b>' + (AMB ? 'AMBIENCE' : 'AETHER') + '</b><div class="pn" title="The loaded scene"><i></i><u>DEFAULT</u><em></em></div>');
 const awl = el('div', 'sy-wave l', mist), awr = el('div', 'sy-wave r', mist);
 const aRight = el('div'); aRight.style.cssText = 'display: flex; align-items: center; gap: 18px';
 const aUndo = el('button', 'sy-undo', IC.undo); aUndo.title = 'Undo (dice, mutate, summon, reset or scene)'; aUndo.disabled = true;
-const aReset = el('button', 'ae-sm', IC.reset); aReset.title = 'Every AETHER setting back to its default'; aReset.setAttribute('aria-label', 'Reset AETHER');
+const aReset = el('button', 'ae-sm', IC.reset); aReset.title = AMB ? 'Every setting back to its default' : 'Every AETHER setting back to its default'; aReset.setAttribute('aria-label', AMB ? 'Reset' : 'Reset AETHER');
 const mutate = el('button', 'sy-btn r', '<span class="round">' + ICA.mutate + '</span><span class="tx"><b>MUTATE</b><small>nudge it a little</small></span>');
 mutate.title = 'Nudge everything a little (and now and then swap one sound)';
 const summon = el('button', 'sy-btn r ae-summon', '<span class="round">' + ICA.summon + '</span><span class="tx"><b>SUMMON</b><small>a new world</small></span>');
@@ -269,7 +286,7 @@ function drawDisplay() {
   const rows = disp.querySelectorAll('.r');
   const names = [BEDS[Math.round(S['atm.bed.type'])], VOICES[Math.round(S['atm.drn.voice'])] + ' · ' + CHORDS[Math.round(S['atm.drn.chord'])], TEXS[Math.round(S['atm.tex.type'])]];
   ['atm.bed.on', 'atm.drn.on', 'atm.tex.on'].forEach((id, i) => { rows[i].classList.toggle('off', !on(id)); rows[i].querySelector('u').textContent = names[i]; });
-  disp.querySelector('.k').textContent = on('atm.drn.follow') ? 'FOLLOWS YOU' : 'KEY ' + fmt('syn.key').toUpperCase();
+  disp.querySelector('.k').textContent = on('atm.drn.follow') ? (AMB ? 'PLAYS MIDI' : 'FOLLOWS YOU') : 'KEY ' + fmt('syn.key').toUpperCase();
   const tn = disp.querySelector('.tn'); tn.classList.toggle('fz', on('atm.freeze')); tn.textContent = on('atm.freeze') ? 'FROZEN' : 'TAIL ' + fmt('atm.size');
 }
 const ROOT_OCT = [24, 36, 48, 60];
@@ -314,7 +331,9 @@ const isAtm = id => id.startsWith('atm.');
 function applyScene(a, keepLevel) {
   const want = {};
   for (const k in a) { const id = 'atm.' + k, v = K.presetValue(id, a[k]); if (v !== undefined) want[id] = v; }
+  const keep = AMB ? S['atm.drn.follow'] : null;                    // Ambience: playing from MIDI is your choice, not the scene's
   for (const id in P) if (isAtm(id) && id !== 'atm.on' && !(keepLevel && id === 'atm.level')) set(id, id in want ? want[id] : P[id].def, 'preset');
+  if (AMB) set('atm.drn.follow', keep, 'preset');
   set('atm.on', 'on' in a ? (a.on ? 1 : 0) : 1, 'preset');
 }
 const scNameEl = scBtn.querySelector('.sy-prname');
@@ -350,7 +369,7 @@ onChange((id, v, from) => { if (!isAtm(id) || id === 'atm.on') return;
 /* the browser */
 let scFilter = 'ALL';
 const scs = el('div', 'sy-prs sy-aether');
-scs.innerHTML = '<div class="sy-prs-h"><b>AETHER SCENES</b><span>' + SCENES.length + ' atmospheres · click one, the window stays open</span><button class="x" aria-label="Close">✕</button></div><div class="sy-prs-b"><div class="sy-prs-cats"></div><div class="sy-prs-list"></div></div>';
+scs.innerHTML = '<div class="sy-prs-h"><b>' + (AMB ? 'AMBIENCE' : 'AETHER') + ' SCENES</b><span>' + SCENES.length + ' atmospheres · click one, the window stays open</span><button class="x" aria-label="Close">✕</button></div><div class="sy-prs-b"><div class="sy-prs-cats"></div><div class="sy-prs-list"></div></div>';
 dev.appendChild(scs);
 const scCats = scs.querySelector('.sy-prs-cats'), scList = scs.querySelector('.sy-prs-list');
 scCats.innerHTML = SC_CATS.map(([c, col]) => '<button class="' + K.horCls(c).trim() + '" data-c="' + c + '" style="--cc:' + col + '"><i></i>' + c + '<em>' + (c === 'ALL' ? SCENES.length : SCENES.filter(s => s.cat === c).length) + '</em></button>').join('');
@@ -455,7 +474,7 @@ function summonWorld() {
   let texOn = Math.random() < ON.tex[m]; if (!bedOn && !drnOn) texOn = true;
   rollBed(m, false); rollDrone(m, false); rollTexture(m, false);
   set('atm.bed.on', bedOn ? 1 : 0, 'dice'); set('atm.drn.on', drnOn || (!bedOn && !texOn) ? 1 : 0, 'dice'); set('atm.tex.on', texOn ? 1 : 0, 'dice');
-  set('atm.drn.follow', Math.random() < (m >= 3 ? .3 : .15) ? 1 : 0, 'dice');
+  if (!AMB) set('atm.drn.follow', Math.random() < (m >= 3 ? .3 : .15) ? 1 : 0, 'dice');
   set('atm.evolve', rng(R.evolve[m]), 'dice'); set('atm.grit', rng(R.grit[m]), 'dice'); set('atm.tone', rng(R.tone[m]), 'dice');
   set('atm.space', rng(R.space[m]), 'dice'); set('atm.size', rng(R.size[m]), 'dice'); set('atm.follow', rng(R.follow[m]), 'dice'); set('atm.width', rng(R.width[m]), 'dice');
   set('atm.shimmer', Math.random() < (m <= 1 ? .55 : .15) ? rng(R.shimmer[m]) : 0, 'dice');
