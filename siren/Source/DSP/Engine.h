@@ -78,10 +78,11 @@ private:
         // filter envelope: a level 0..1 through the shape's points (the cutoff is base * 2^(amount * 6 * level))
         double fLevel = 0; int fPt = 0, fN = 0; double fT = 0, fFrom = 0; float fPts[8][2] {}; bool fRel = false; double fEnvAmt = 0;
         double cutSm = 1000, resK[3] {}, driveSm = 1, keyMul = 1;
-        Svf flt[3][2]; float vowelG[3] { 1, 1, 1 }; Halfband2x os[2];
+        Svf2 flt[3]; float vowelG[3] { 1, 1, 1 }; Halfband2x2 os;
         Svf::Coefs coef[3]; double cFor = -1, cK = -1;            // the filter's coefficients, made again only when the cutoff moves
-        double hzFor = -1e9, hzNow = 0; float tuneFor = 0;                            // the pitch in Hz / sr, made again only when it moves
-        Svf vhs[2]; double charPh = 0, charRate = 0, charCents = 0;
+        double hzFor = -1e9, hzNow = 0; float tuneFor = 0;
+        bool fresh = true; double lvLast = 0, amtLast = 0, hzLast = 0, oddLast = 1, gLast[3] {}, gNow[3] {};   // the last block's end (each block ramps from it)                            // the pitch in Hz / sr, made again only when it moves
+        Svf2 vhs; double charPh = 0, charRate = 0, charCents = 0;
         double lfoPh = 0, rndA = 0, rndT = 0; int rndLeft = 0; double lfoFade = 1, lfoFadeStep = 0;
         double noiseL = 0; Rng rng;
     };
@@ -97,6 +98,7 @@ private:
     void remakeVoices (const Snapshot& S) noexcept;                 // the structure changed: crossfade every voice to a new one
     double tuneHz (double semis, const Snapshot& S) const noexcept { return 440.0 * std::exp2 ((semis - 69.0) / 12.0) * (S[P_tune] / 440.0); }
     double lfoHz (const Snapshot& S) const noexcept;
+    static double lfoValue (const Voice& v, double phase) noexcept;
     Voice* monoVoice() noexcept;
 
     double sr = 48000, bpm = 120;

@@ -76,12 +76,12 @@ void Engine::startVoice (Voice& v, int note, float vel, const Snapshot& S) noexc
     v.note = note; v.vel = vel; v.age = ++ageCounter;
     v.rng.seed ((uint32_t) (0x9E3779B9u * (uint32_t) v.age + (uint32_t) note * 2654435761u));
     configure (v, S);
-    for (auto& f : v.flt) { f[0].reset(); f[1].reset(); }
-    v.os[0].reset(); v.os[1].reset(); v.vhs[0].reset(); v.vhs[1].reset();
+    for (auto& f : v.flt) f.reset();
+    v.os.reset(); v.vhs.reset();
     v.lfoPh = 0; v.rndA = v.rndT = 0; v.rndLeft = 0;
     v.charPh = v.rng.uni();                                       // the wobbles drift apart from note to note
     v.noiseL = 0;
-    v.pitch = v.pitchT = note; v.glideCoef = 1; v.hzFor = -1e9; v.cFor = -1;
+    v.pitch = v.pitchT = note; v.glideCoef = 1; v.hzFor = -1e9; v.cFor = -1; v.fresh = true;
     v.amp = 0; v.kill = 1; v.fade = 1; v.fadeStep = 0;
     v.fLevel = 0;
     // the filter starts where it will be (no swoop from somewhere else)
@@ -298,14 +298,26 @@ void Engine::remakeVoices (const Snapshot& S) noexcept
         for (int i = 0; i < nv->nOsc; ++i)                        // the same oscillators keep their phase
             for (int j = 0; j < old.nOsc; ++j)
                 if (old.osc[j].src == nv->osc[i].src && old.osc[j].idx == nv->osc[i].idx) { nv->osc[i].ph = old.osc[j].ph; nv->osc[i].gl = old.osc[j].gl; nv->osc[i].gr = old.osc[j].gr; break; }
-        for (int f = old.nf; f < 3; ++f) { nv->flt[f][0].reset(); nv->flt[f][1].reset(); }
-        if (nv->ch != old.ch) { nv->vhs[0].reset(); nv->vhs[1].reset(); }
-        nv->fade = 0; nv->fadeStep = 1.0 / (.02 * sr); nv->fading = true; nv->cFor = -1;
+        for (int f = old.nf; f < 3; ++f) nv->flt[f].reset();
+        if (nv->ch != old.ch) nv->vhs.reset();
+        nv->fade = 0; nv->fadeStep = 1.0 / (.02 * sr); nv->fading = true; nv->cFor = -1; nv->cK = -1;
         kill (old, .02);
     }
 }
 
 /* ================================================================== sound */
+double Engine::lfoValue (const Voice& v, double p) noexcept
+{
+    switch (v.lfoShape)
+    {
+        case 0: return std::sin (kTau * p);
+        case 1: return p < .25 ? 4 * p : p < .75 ? 2 - 4 * p : 4 * p - 4;
+        case 2: { const double q = p + .5; return 2 * (q - std::floor (q)) - 1; }
+        case 3: return p < .5 ? 1 : -1;
+        default: return v.rndA;
+    }
+}
+
 int Engine::activeVoices() const noexcept
 {
     int c = 0; for (auto& v : voices) if (v.used && ! v.killing) ++c; return c;
@@ -389,11 +401,9 @@ void Engine::renderVoice (Voice& v, const Snapshot& S, const float* centsG, floa
         tA0[i] = &T0.level[lvA[i]]; tB0[i] = &T0.level[lvB[i]]; tA1[i] = &T1.level[lvA[i]]; tB1[i] = &T1.level[lvB[i]];
     }
 
-    // ---------------------------------------------------------------- per block: envelopes, filter, drive, LFO settings
+    // ---------------------------------------------------------------- per block: envelopes, filter, drive
     const double decK = tcCoef (S[P_env_a_dec] / 3000.0, sr), relK = tcCoef (S[P_env_a_rel] / 3000.0, sr), sus = S[P_env_a_sus] / 100.0;
-    const double fRelK = tcCoef (S[P_env_f_rel] / 3000.0, sr);
     const double keyMul = std::exp2 ((v.note - 52.0) / 12.0 * S[P_flt_key] / 100.0);
-    const double cutT = std::log2 (std::max (20.0f, S[P_flt_cutoff])), cutK = tcCoef (.006, sr);
     const double r = S[P_flt_res] / 100.0;
     double kT[3];
     kT[0] = v.ft == 6 ? kFromQ (5 + r * 14) : v.ft == 0 ? kFromDbQ (.7 + r * 12) : v.ft == 1 ? kFromDbQ (.7 + r * 16) : (v.ft == 3 || v.ft == 5) ? kFromQ (.7 + r * 14) : kFromDbQ (.7 + r * 14);
@@ -401,128 +411,155 @@ void Engine::renderVoice (Voice& v, const Snapshot& S, const float* centsG, floa
     for (int k = 0; k < 3; ++k) { v.resK[k] += (kT[k] - v.resK[k]) * .25; if (std::abs (kT[k] - v.resK[k]) < 1e-6) v.resK[k] = kT[k]; }   // (~4 blocks to settle)
     const double drT = 1 + S[P_flt_drive] / 100.0 * 5 + (v.ch == 1 ? .6 : 0);
     const double dr0 = v.driveSm, dr1 = (v.driveSm += (drT - v.driveSm) * .25);
+    const double dn0 = 1.0 / std::tanh (dr0), dn1 = dr1 == dr0 ? dn0 : 1.0 / std::tanh (dr1);     // (the curve's normalisation)
     const double noiseC = S[P_noise_color] / 100.0, noiseG = S[P_noise_level] / 100.0 * .3;
-    const double lfoF = v.lfoOn ? lfoHz (S) : 0.0, lfoInc = lfoF / sr;
-    const double depth = v.lfoOn ? S[P_lfo_depth] / 100.0 : 0.0;
-    const double lfoAmt = v.lfoTarget == 0 ? depth * 120 : v.lfoTarget == 1 ? depth * S[P_flt_cutoff] * .9 : v.lfoTarget == 2 ? depth * 18 : v.lfoTarget == 3 ? depth * .5 : depth;
-    const int rndStep = lfoF > 0 ? std::max (1, (int) std::lround (sr / (64.0 * lfoF))) : 1 << 30;
-    const double rndK = lfoF > 0 ? 1 - std::pow (.95, lfoF * 4096.0 / sr) : 0;
     const double nyqCut = std::min (18000.0, sr * .49);
+    auto blockCoef = [n] (double perSample) { return perSample >= 1 ? 1.0 : 1.0 - std::pow (1.0 - perSample, n); };
+
+    // ---------------------------------------------------------------- per block: the modulation at the end of the block. The samples in
+    // between are interpolated (a block is at most 32 samples, 0.7 ms): smooth, and far cheaper than working it out every sample
+    double lv1 = 0;
+    const double depth = v.lfoOn ? S[P_lfo_depth] / 100.0 : 0.0;
+    if (v.lfoOn)
+    {
+        const double lfoF = lfoHz (S);
+        v.lfoPh += lfoF / sr * n; if (v.lfoPh >= 1) v.lfoPh -= std::floor (v.lfoPh);
+        if (v.lfoShape >= 4)
+        {
+            const int rndStep = std::max (1, (int) std::lround (sr / (64.0 * std::max (1e-3, lfoF))));
+            if ((v.rndLeft -= n) <= 0) { v.rndLeft = rndStep; v.rndT = v.rng.white(); if (v.lfoShape == 4) v.rndA = v.rndT; }
+            if (v.lfoShape == 5) v.rndA += (v.rndT - v.rndA) * blockCoef (1 - std::pow (.95, lfoF * 4096.0 / sr));
+        }
+        lv1 = lfoValue (v, v.lfoPh);
+        v.lfoFade = std::min (1.0, v.lfoFade + v.lfoFadeStep * n);
+    }
+    const double lfoAmt = v.lfoTarget == 0 ? depth * 120 : v.lfoTarget == 1 ? depth * S[P_flt_cutoff] * .9 : v.lfoTarget == 2 ? depth * 18 : v.lfoTarget == 3 ? depth * .5 : depth;
+    const double amt1 = lfoAmt * v.lfoFade;
+    double ch1 = 0;
+    if (v.charRate > 0) { v.charPh += v.charRate / sr * n; if (v.charPh >= 1) v.charPh -= std::floor (v.charPh); ch1 = std::sin (kTau * v.charPh) * v.charCents; }
+    if (v.glideCoef >= 1) v.pitch = v.pitchT; else v.pitch += (v.pitchT - v.pitch) * blockCoef (v.glideCoef);
+    const double semis1 = v.pitch + (centsG[n - 1] + (v.lfoOn && v.lfoTarget == 0 ? lv1 * amt1 : 0.0) + ch1) / 100.0;
+    if (semis1 != v.hzFor) { v.hzFor = semis1; v.hzNow = tuneHz (semis1, S) / sr; }
+    const double hz1 = v.hzNow;
+    const double odd1 = (v.lfoOn && v.lfoTarget == 2) ? std::exp2 (lv1 * amt1 / 1200.0) : 1.0;
+    // the filter at the end of the block: its envelope, the cutoff (smoothed), the LFO
+    if (! v.fRel)
+    {
+        v.fT += n / sr;
+        while (v.fPt < v.fN && v.fT >= v.fPts[v.fPt][0]) ++v.fPt;
+        if (v.fPt >= v.fN) v.fLevel = v.fPts[v.fN - 1][1];
+        else
+        {
+            const double t0 = v.fPt == 0 ? 0.0 : v.fPts[v.fPt - 1][0], l0 = v.fPt == 0 ? v.fFrom : v.fPts[v.fPt - 1][1];
+            const double t1 = v.fPts[v.fPt][0], l1 = v.fPts[v.fPt][1];
+            v.fLevel = l0 + (l1 - l0) * clampd ((v.fT - t0) / std::max (1e-6, t1 - t0), 0, 1);
+        }
+    }
+    else v.fLevel += (0 - v.fLevel) * blockCoef (tcCoef (S[P_env_f_rel] / 3000.0, sr));
+    double g1[3] { 0, 0, 0 };
+    if (v.nf > 0)
+    {
+        const double cutT = std::log2 (std::max (20.0f, S[P_flt_cutoff]));
+        v.cutSm += (cutT - v.cutSm) * blockCoef (tcCoef (.006, sr)); if (std::abs (cutT - v.cutSm) < 1e-7) v.cutSm = cutT;
+        double f = clampd (std::exp2 (v.cutSm) * keyMul, 20, 18000) * std::exp2 (v.fEnvAmt * 6 * v.fLevel);
+        f = clampd (f, 20, nyqCut);
+        if (v.lfoOn && v.lfoTarget == 1) f = std::max (20.0, f + lv1 * amt1);
+        if (f != v.cFor) { v.cFor = f; if (v.ft == 6) for (int k = 0; k < 3; ++k) v.gNow[k] = Svf::gOf (vowelF (f, k), sr); else v.gNow[0] = Svf::gOf (f, sr); }
+        for (int k = 0; k < 3; ++k) g1[k] = v.gNow[k];
+    }
+    if (v.fresh)                                   // a new voice: no "from" yet
+    {
+        v.fresh = false; v.lvLast = lv1; v.amtLast = amt1; v.hzLast = hz1; v.oddLast = odd1;
+        for (int k = 0; k < 3; ++k) v.gLast[k] = g1[k];
+    }
+    const double lv0 = v.lvLast, amt0 = v.amtLast, hzA = v.hzLast, odd0 = v.oddLast;
+    double g0[3]; for (int k = 0; k < 3; ++k) g0[k] = v.gLast[k];
+    const bool gMoves = v.nf > 0 && (g0[0] != g1[0] || g0[1] != g1[1] || g0[2] != g1[2]);
+    if (v.nf > 0 && (! gMoves || v.resK[0] != v.cK))       // a still filter: its coefficients once for the block
+    {
+        v.cK = v.resK[0];
+        if (v.ft == 6) for (int k = 0; k < 3; ++k) v.coef[k] = Svf::fromG (g1[k], v.resK[k]);
+        else { v.coef[0] = Svf::fromG (g1[0], v.resK[0]); v.coef[1] = Svf::fromG (g1[0], v.resK[1]); }
+    }
+
+    // ---------------------------------------------------------------- oscillators, one at a time over the whole block (branches decided once)
+    double mixL[SUB], mixR[SUB];
+    std::fill (mixL, mixL + n, 0.0); std::fill (mixR, mixR + n, 0.0);
+    for (int i = 0; i < v.nOsc; ++i)
+    {
+        Osc& o = v.osc[i];
+        const double gL0 = o.gl, gR0 = o.gr, dgL = (gl1[i] - gL0) * inv, dgR = (gr1[i] - gR0) * inv;
+        // the phase step moves in a straight line from the last block's pitch to this one's (and the LFO's SHAPE wobble)
+        const double r0 = hzA * o.ratio * (o.odd ? odd0 : 1.0), r1 = hz1 * o.ratio * (o.odd ? odd1 : 1.0), dInc = (r1 - r0) * inv;
+        double ph = o.ph, inc = r0;
+        if ((gL0 == 0 && gl1[i] == 0 && gR0 == 0 && gr1[i] == 0))   // silent: only the phase moves on
+        {
+            ph += r0 * n + dInc * n * (n + 1) / 2.0; ph -= std::floor (ph); o.ph = ph; continue;
+        }
+        const Wavetables::Level &A0 = *tA0[i], &B0 = *tB0[i], &A1 = *tA1[i], &B1 = *tB1[i];
+        const float wb = wB[i], sf = o.shFrac;
+        const int kind = (wb > 0 ? 1 : 0) | (sf > 1e-4f ? 2 : 0);
+        double gL = gL0, gR = gR0;
+        for (int s = 0; s < n; ++s)
+        {
+            float x = Wavetables::read (A0, ph);
+            if (kind & 1) x += wb * (Wavetables::read (B0, ph) - x);
+            if (kind & 2)
+            {
+                float y = Wavetables::read (A1, ph);
+                if (kind & 1) y += wb * (Wavetables::read (B1, ph) - y);
+                x += sf * (y - x);
+            }
+            gL += dgL; gR += dgR;
+            mixL[s] += x * gL; mixR[s] += x * gR;
+            inc += dInc; ph += inc;
+            if (ph >= 1) { ph -= 1; if (ph >= 1) ph -= std::floor (ph); }
+        }
+        o.ph = ph;
+    }
 
     for (int s = 0; s < n; ++s)
     {
-        // ---------------------------------------------------------------- modulation
-        double lv = 0;
-        if (v.lfoOn)
-        {
-            const double p = v.lfoPh;
-            switch (v.lfoShape)
-            {
-                case 0: lv = std::sin (kTau * p); break;
-                case 1: lv = p < .25 ? 4 * p : p < .75 ? 2 - 4 * p : 4 * p - 4; break;
-                case 2: { const double q = p + .5; lv = 2 * (q - std::floor (q)) - 1; break; }
-                case 3: lv = p < .5 ? 1 : -1; break;
-                default:
-                    if (--v.rndLeft <= 0) { v.rndLeft = rndStep; v.rndT = v.rng.white(); if (v.lfoShape == 4) v.rndA = v.rndT; }
-                    if (v.lfoShape == 5) v.rndA += (v.rndT - v.rndA) * rndK;
-                    lv = v.rndA; break;
-            }
-            v.lfoPh += lfoInc; if (v.lfoPh >= 1) v.lfoPh -= std::floor (v.lfoPh);
-            if (v.lfoFade < 1) v.lfoFade = std::min (1.0, v.lfoFade + v.lfoFadeStep);
-        }
-        const double amt = lfoAmt * v.lfoFade;
-        double cents = centsG[s];
-        if (v.lfoOn && v.lfoTarget == 0) cents += lv * amt;
-        if (v.charRate > 0) { cents += std::sin (kTau * v.charPh) * v.charCents; v.charPh += v.charRate / sr; if (v.charPh >= 1) v.charPh -= 1; }
-        v.pitch += (v.pitchT - v.pitch) * v.glideCoef;
-        const double semis = v.pitch + cents / 100.0;
-        if (semis != v.hzFor) { v.hzFor = semis; v.hzNow = tuneHz (semis, S) / sr; }
-        const double hz = v.hzNow;
-        const double oddMul = (v.lfoOn && v.lfoTarget == 2) ? std::exp2 (lv * amt / 1200.0) : 1.0;
-
-        // ---------------------------------------------------------------- oscillators
         const double t = (s + 1) * inv;
-        double l = 0, rr = 0;
-        for (int i = 0; i < v.nOsc; ++i)
-        {
-            Osc& o = v.osc[i];
-            const double gL = o.gl + (gl1[i] - o.gl) * t, gR = o.gr + (gr1[i] - o.gr) * t;
-            const double inc = hz * o.ratio * (o.odd ? oddMul : 1.0);
-            if (gL != 0 || gR != 0)
-            {
-                float x = Wavetables::read (*tA0[i], o.ph);
-                if (wB[i] > 0) x += wB[i] * (Wavetables::read (*tB0[i], o.ph) - x);
-                if (o.shFrac > 1e-4f)
-                {
-                    float y = Wavetables::read (*tA1[i], o.ph);
-                    if (wB[i] > 0) y += wB[i] * (Wavetables::read (*tB1[i], o.ph) - y);
-                    x += o.shFrac * (y - x);
-                }
-                l += x * gL; rr += x * gR;
-            }
-            o.ph += inc; if (o.ph >= 1) { o.ph -= 1; if (o.ph >= 1) o.ph -= std::floor (o.ph); }
-        }
+        const double lv = lv0 + (lv1 - lv0) * t, amt = amt0 + (amt1 - amt0) * t;
+        V2 x (mixL[s], mixR[s]);
         if (v.noise && noiseG > 0)
         {
             v.noiseL += (v.rng.white() - v.noiseL) * (.04 + noiseC * .96);
-            const double nz = v.noiseL * (1.5 - noiseC * .6) * noiseG; l += nz; rr += nz;
+            x = x + V2 (v.noiseL * (1.5 - noiseC * .6) * noiseG);
         }
 
         // ---------------------------------------------------------------- drive (the waveshaper's input stops at +-1), 2x oversampled
         {
-            const double dr = dr0 + (dr1 - dr0) * t, dn = 1.0 / std::tanh (dr);
-            auto shape = [dr, dn] (double x) { return fastTanh (clampd (x, -1, 1) * dr) * dn; };
-            l = v.os[0].process (l, shape); rr = v.os[1].process (rr, shape);
+            const double dr = dr0 + (dr1 - dr0) * t, dn = dn0 + (dn1 - dn0) * t;
+            x = v.os.process (x, [dr, dn] (V2 y) { return fastTanh (vclamp (y, -1, 1) * V2 (dr)) * V2 (dn); });
         }
 
-        // ---------------------------------------------------------------- filter envelope and filter
-        if (! v.fRel)
-        {
-            if (v.fPt < v.fN)
-            {
-                v.fT += 1.0 / sr;
-                const double t0 = v.fPt == 0 ? 0.0 : v.fPts[v.fPt - 1][0], l0 = v.fPt == 0 ? v.fFrom : v.fPts[v.fPt - 1][1];
-                const double t1 = v.fPts[v.fPt][0], l1 = v.fPts[v.fPt][1];
-                v.fLevel = l0 + (l1 - l0) * clampd ((v.fT - t0) / std::max (1e-6, t1 - t0), 0, 1);
-                if (v.fT >= t1) { v.fLevel = l1; ++v.fPt; }
-            }
-        }
-        else v.fLevel += (0 - v.fLevel) * fRelK;
+        // ---------------------------------------------------------------- filter (a moving one: its coefficients every sample)
         if (v.nf > 0)
         {
-            v.cutSm += (cutT - v.cutSm) * cutK; if (std::abs (cutT - v.cutSm) < 1e-7) v.cutSm = cutT;
-            double f = clampd (std::exp2 (v.cutSm) * keyMul, 20, 18000) * std::exp2 (v.fEnvAmt * 6 * v.fLevel);
-            f = clampd (f, 20, nyqCut);
-            if (v.lfoOn && v.lfoTarget == 1) f = std::max (20.0, f + lv * amt);
-            if (f != v.cFor || v.resK[0] != v.cK)
+            if (gMoves)
             {
-                v.cFor = f; v.cK = v.resK[0];
-                if (v.ft == 6) for (int k = 0; k < 3; ++k) v.coef[k] = Svf::make (vowelF (f, k), v.resK[k], sr);
-                else { const double g = Svf::gOf (f, sr); v.coef[0] = Svf::fromG (g, v.resK[0]); v.coef[1] = Svf::fromG (g, v.resK[1]); }
+                if (v.ft == 6) for (int k = 0; k < 3; ++k) v.coef[k] = Svf::fromG (g0[k] + (g1[k] - g0[k]) * t, v.resK[k]);
+                else { const double g = g0[0] + (g1[0] - g0[0]) * t; v.coef[0] = Svf::fromG (g, v.resK[0]); if (v.ft == 0) v.coef[1] = Svf::fromG (g, v.resK[1]); }
             }
-            if (v.ft == 6)
+            switch (v.ft)
             {
-                double yl = 0, yr = 0;
-                for (int k = 0; k < 3; ++k)
+                case 0: x = v.flt[1].lowpass (v.coef[1], v.flt[0].lowpass (v.coef[0], x)); break;
+                case 1: case 2: x = v.flt[0].lowpass (v.coef[0], x); break;
+                case 3: x = v.flt[0].bandpass (v.coef[0], x); break;
+                case 4: x = v.flt[0].highpass (v.coef[0], x); break;
+                case 5: x = v.flt[0].notch (v.coef[0], x); break;
+                default:
                 {
-                    yl += v.flt[k][0].bandpass (v.coef[k], l) * v.vowelG[k]; yr += v.flt[k][1].bandpass (v.coef[k], rr) * v.vowelG[k];
-                }
-                l = yl; rr = yr;
-            }
-            else
-            {
-                const auto& c0 = v.coef[0];
-                switch (v.ft)
-                {
-                    case 0: { const auto& c1 = v.coef[1];
-                              l = v.flt[1][0].lowpass (c1, v.flt[0][0].lowpass (c0, l)); rr = v.flt[1][1].lowpass (c1, v.flt[0][1].lowpass (c0, rr)); break; }
-                    case 1: case 2: l = v.flt[0][0].lowpass (c0, l); rr = v.flt[0][1].lowpass (c0, rr); break;
-                    case 3: l = v.flt[0][0].bandpass (c0, l); rr = v.flt[0][1].bandpass (c0, rr); break;
-                    case 4: l = v.flt[0][0].highpass (c0, l); rr = v.flt[0][1].highpass (c0, rr); break;
-                    default: l = v.flt[0][0].notch (c0, l); rr = v.flt[0][1].notch (c0, rr); break;
+                    V2 y = v.flt[0].bandpass (v.coef[0], x) * V2 (v.vowelG[0]);
+                    y = y + v.flt[1].bandpass (v.coef[1], x) * V2 (v.vowelG[1]);
+                    x = y + v.flt[2].bandpass (v.coef[2], x) * V2 (v.vowelG[2]);
+                    break;
                 }
             }
         }
+        double l = x.l(), rr = x.r();
 
         // ---------------------------------------------------------------- amp envelope, handovers
         switch (v.stage)
@@ -539,7 +576,7 @@ void Engine::renderVoice (Voice& v, const Snapshot& S, const float* centsG, floa
 
         // ---------------------------------------------------------------- character, LFO volume / pan
         if (v.ch == 2) { l = std::round (clampd (l, -1, 1) * 16) / 16; rr = std::round (clampd (rr, -1, 1) * 16) / 16; }
-        else if (v.ch == 3) { l = v.vhs[0].lowpass (vhsC, l); rr = v.vhs[1].lowpass (vhsC, rr); }
+        else if (v.ch == 3) { const V2 y = v.vhs.lowpass (vhsC, V2 (l, rr)); l = y.l(); rr = y.r(); }
         if (v.lfoOn && v.lfoTarget == 3) { const double g = (1 - depth * .5) + lv * amt; l *= g; rr *= g; }
         else if (v.lfoOn && v.lfoTarget == 4)
         {
@@ -550,12 +587,14 @@ void Engine::renderVoice (Voice& v, const Snapshot& S, const float* centsG, floa
         L[s] += (float) l; R[s] += (float) rr;
     }
     for (int i = 0; i < v.nOsc; ++i) { v.osc[i].gl = (float) gl1[i]; v.osc[i].gr = (float) gr1[i]; }
+    v.lvLast = lv1; v.amtLast = amt1; v.hzLast = hz1; v.oddLast = odd1; for (int k = 0; k < 3; ++k) v.gLast[k] = g1[k];
 
     // ---------------------------------------------------------------- done, or broken (a NaN can never be allowed to stay)
     const bool silentHeld = v.stage == DECAY && sus <= 0 && v.amp < 1e-5;
     if (v.stage == DONE || silentHeld) { v.used = false; return; }
     bool bad = ! finite (v.pitch) || ! finite (v.amp) || ! finite (v.fLevel) || ! finite (v.cutSm);
-    for (int k = 0; k < 3 && ! bad; ++k) for (int c = 0; c < 2; ++c) if (! finite (v.flt[k][c].ic1) || ! finite (v.flt[k][c].ic2)) bad = true;
-    if (bad) { v.used = false; for (auto& f : v.flt) { f[0].reset(); f[1].reset(); } v.os[0].reset(); v.os[1].reset(); }
+    for (int k = 0; k < 3 && ! bad; ++k) if (! v.flt[k].ok()) bad = true;
+    if (! bad && ! v.os.ok()) bad = true;
+    if (bad) { v.used = false; for (auto& f : v.flt) f.reset(); v.os.reset(); }
 }
 } // namespace obs

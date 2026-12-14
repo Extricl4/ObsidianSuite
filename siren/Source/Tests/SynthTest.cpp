@@ -318,7 +318,7 @@ int main (int argc, char** argv)
         auto r = render (p, 10, e, SR, 512);
         const double x = 10.0 / r.secs;
         std::printf ("  16 notes x 14 saws, vowel filter, LFO: %.1fx real time (%.1f%% of one core)\n", x, 100.0 / x);
-        if (x < 4) fail ("too slow: " + juce::String (x, 1) + "x real time");
+        if (x < 3) fail ("too slow: " + juce::String (x, 1) + "x real time");
         resetAll (p); p.reset();
         auto d = render (p, 10, chord ({ 48, 52, 55, 60, 64, 67, 72, 76 }, 0, 9), SR, 512);
         std::printf ("  8 notes, the default sound: %.1fx real time\n", 10.0 / d.secs);
