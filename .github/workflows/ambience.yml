@@ -30,6 +30,8 @@ jobs:
 
       - name: Build the window (page)
         shell: pwsh
+        env:
+          PYTHONUTF8: '1'          # the UI sources are UTF-8 (Windows' Python would read them as cp1252)
         run: python ambience/tools/build_ui.py
 
       - name: Configure
