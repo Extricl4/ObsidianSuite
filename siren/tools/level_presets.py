@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Obsidian Synth: measures every preset on the plugin's own engine and writes their level trims (ui/src/siren_trim.js),
-so they all play about as loud, then the test's copy of the presets (Tests/presets.json). Run after changing a preset.
+so they all play about as loud, then the test's copy of the presets (Tests/presets.json) and the plugin's programs
+(Source/FactoryPresets.inc). Run after changing a preset.
 
     python3 tools/level_presets.py <SynthTest executable>
 
@@ -25,4 +26,5 @@ open(os.path.join(SRC, 'siren_trim.js'), 'w', encoding='utf-8').write(
     '   note and of a held triad, matched to the median of all presets (%d presets) */\nwindow.OBS_SIREN_TRIM = %s;\n</script>\n'
     % (len(trim), json.dumps(trim, ensure_ascii=False)))
 subprocess.run(['node', os.path.join(HERE, 'tools', 'resolve_presets.js'), SRC, os.path.join(HERE, 'Tests', 'presets.json')], check=True)
+subprocess.run([sys.executable, os.path.join(HERE, 'tools', 'gen_presets.py')], check=True)   # and the plugin's programs
 print('median %.1f dB; trims from %+.1f to %+.1f dB' % (med, min(trim.values()), max(trim.values())))

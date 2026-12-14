@@ -160,6 +160,39 @@ void SynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     liveVoices = engine.activeVoices(); liveNote = engine.lastNote(); liveKeys = keysPlaying;
 }
 
+/* ------------------------------------------------------------------ the factory presets (tools/gen_presets.py) */
+namespace
+{
+struct FactoryPreset { const char* name; const char* cat; float v[P_COUNT]; };
+const FactoryPreset kFactory[] = {
+#include "FactoryPresets.inc"
+};
+constexpr int kNumFactory = (int) (sizeof (kFactory) / sizeof (kFactory[0]));
+bool isPlayingSetting (int i) { return i == P_vmode || i == P_poly || i == P_bendr || i == P_dyn || i == P_tune || i == P_level; }
+}
+
+void SynthProcessor::loadFactoryPreset (int index)
+{
+    if (index < 0 || index >= kNumFactory) return;
+    program = index;
+    const auto& fp = kFactory[index];
+    for (int i = 0; i < P_COUNT; ++i)
+    {
+        if (isPlayingSetting (i)) continue;
+        if (auto* p = apvts.getParameter (paramDefs()[i].id))
+        {
+            const float n = p->convertTo0to1 (fp.v[i]);
+            if (std::abs (p->getValue() - n) > 1e-7f) p->setValueNotifyingHost (n);
+        }
+    }
+    if (auto* o = uiExtras.getDynamicObject())
+    {
+        juce::Array<juce::var> pr; pr.add (juce::String::fromUTF8 (fp.name)); pr.add (index);
+        o->setProperty ("preset", pr);
+    }
+    ++presetGen;
+}
+
 /* ------------------------------------------------------------------ state: every setting and the UI's extras */
 void SynthProcessor::getStateInformation (juce::MemoryBlock& dest)
 {

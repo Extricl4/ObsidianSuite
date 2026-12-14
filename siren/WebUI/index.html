@@ -1011,7 +1011,11 @@ function set(id, v, from) {
   // That is not a change, or loading a scene or preset would at once read as "Custom"
   if (from === 'plugin' && Math.abs(v - S[id]) <= 1e-5 * (Math.abs(p.max - p.min) + Math.abs(v))) return;
   S[id] = v;
-  listeners.forEach(fn => fn(id, v, from));
+  // one listener that fails (a picture that can't draw, say) must never stop the others, or a preset half-way
+  for (const fn of listeners) { try { fn(id, v, from); } catch (e) { reportError(e, 'set ' + id); } }
+}
+function reportError(e, where) {
+  try { console.error('[synth]', where, e); if (window.obsSynth && window.obsSynth.reportError) window.obsSynth.reportError(where + ': ' + (e && e.stack || e)); } catch (_) {}
 }
 const onChange = fn => listeners.push(fn);
 const on = id => S[id] >= .5;
@@ -2299,15 +2303,13 @@ function presetSteps(st) {
 }
 function loadPreset(i) {
   const pr = PRESETS[i]; if (!pr) return;
-  keepUndo(!!pr.a);
+  try { keepUndo(!!pr.a); } catch (e) { reportError(e, 'preset undo'); }
   const want = {};
   for (const k in pr.v) { const id = 'syn.' + k, v = presetValue(id, pr.v[k]); if (v !== undefined) want[id] = v; }
-  kit.fxNoTrails = true;                                            // a new sound starts clean: the old one's echoes and tails stop
+  kit.fxNoTrails = true;                                            // (the preview's effects: none in Obsidian Synth)
   try { for (const id in P) if (isSyn(id) && !PKEEP.includes(id)) set(id, id in want ? want[id] : P[id].def, 'preset'); } finally { kit.fxNoTrails = false; }
-  steps = presetSteps(pr.steps); drawLane(); stepsChanged('preset');
-  // a preset with an AETHER part ("a": the HORROR ones) also sets the atmosphere around it, and turns it on
-  if (pr.a && kit.loadAether) kit.loadAether(pr.a, pr.name, pr.cat);
-  showPreset(pr.name, i); flash();
+  try { steps = presetSteps(pr.steps); drawLane(); stepsChanged('preset'); } catch (e) { reportError(e, 'preset steps'); }
+  try { showPreset(pr.name, i); flash(); } catch (e) { reportError(e, 'preset name'); }
 }
 function resetAll() {
   keepUndo();

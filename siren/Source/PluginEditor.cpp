@@ -123,12 +123,15 @@ juce::var SynthEditor::stateForPage()
 juce::var SynthEditor::handle (const juce::String& cmd, const juce::Array<juce::var>& a)
 {
     auto num = [&] (int i, double d = 0) { return i < a.size() && ! a[i].isVoid() ? (double) a[i] : d; };
-    if (cmd == "hello") { pageReady = true; return stateForPage(); }
+    if (cmd == "hello") { pageReady = true; log ("window ready (" + proc.wrapperTypeName() + ")"); return stateForPage(); }
     if (cmd == "set")
     {
         const int i = paramIndex (a[0].toString()); if (i < 0) return {};
+        static int sets = 0;
+        if (++sets <= 25) log ("set " + a[0].toString() + " = " + juce::String (num (1)));
         proc.setParamFromUi (i, (float) num (1));
         pageVals[(size_t) i] = proc.apvts.getRawParameterValue (paramDefs()[i].id)->load();   // (as stored: no echo)
+        uiSetAt[(size_t) i] = juce::Time::getMillisecondCounterHiRes();
         return {};
     }
     if (cmd == "note") { proc.uiNote ((int) num (0), num (1) > .5, (float) num (2, .9)); return {}; }
@@ -136,10 +139,22 @@ juce::var SynthEditor::handle (const juce::String& cmd, const juce::Array<juce::
     if (cmd == "mod") { proc.setMod ((float) num (0)); return {}; }
     if (cmd == "levelRoll") { proc.levelRoll ((float) num (0, -23.5)); return {}; }
     if (cmd == "extras") { auto v = juce::JSON::parse (a[0].toString()); if (v.isObject()) proc.uiExtras = v; return {}; }
+    if (cmd == "log") { log (a[0].toString()); return {}; }
+    if (cmd == "preset") { log ("preset " + juce::String ((int) num (0, -1))); proc.loadFactoryPreset ((int) num (0, -1)); return {}; }
     return {};
 }
 
 /* ------------------------------------------------------------ to the page, 30 times a second */
+void SynthEditor::log (const juce::String& line)
+{
+    static int count = 0;
+    if (++count > 200) return;                                // (a broken page can't fill the disk)
+    dataFolder().createDirectory();
+    auto f = dataFolder().getChildFile ("log.txt");
+    if (f.getSize() > 256 * 1024) f.deleteFile();
+    f.appendText (juce::Time::getCurrentTime().toString (true, true) + "  v" + juce::String (JucePlugin_VersionString) + "  " + line.substring (0, 2000) + "\n");
+}
+
 void SynthEditor::timerCallback()
 {
     if (uiTestFile != juce::File()) uiTestStep();
@@ -147,16 +162,24 @@ void SynthEditor::timerCallback()
     if (proc.stateGen.load() != stateGen)                    // a saved state was loaded (the DAW opened a project)
     {
         stateGen = proc.stateGen.load();
+        log ("the DAW loaded a saved state (#" + juce::String (stateGen) + ")");
         juce::DynamicObject::Ptr o (new juce::DynamicObject()); o->setProperty ("state", stateForPage()); emit (juce::var (o.get()));
         return;
     }
     juce::DynamicObject::Ptr o (new juce::DynamicObject()), ch (new juce::DynamicObject());
     // settings the DAW moved (automation)
+    // A host (Cubase) plays every change the page makes back into the plugin a little later, in order. Those late copies must
+    // not go back to the page, or a knob being turned snaps back to where it was a moment ago: for 800 ms after the page
+    // moved a setting, the page's own value stands.
     bool any = false;
+    const double now = juce::Time::getMillisecondCounterHiRes();
     for (int i = 0; i < P_COUNT; ++i)
     {
         const float v = proc.apvts.getRawParameterValue (paramDefs()[i].id)->load();
-        if (! (v == pageVals[(size_t) i])) { pageVals[(size_t) i] = v; ch->setProperty (paramDefs()[i].id, v); any = true; }
+        if (v == pageVals[(size_t) i]) continue;
+        pageVals[(size_t) i] = v;
+        if (now - uiSetAt[(size_t) i] < 800) continue;
+        ch->setProperty (paramDefs()[i].id, v); any = true;
     }
     if (any) o->setProperty ("params", juce::var (ch.get()));
     // what is playing (the note display and the MIDI light)
@@ -171,9 +194,15 @@ void SynthEditor::timerCallback()
         l->setProperty ("note", note); l->setProperty ("voices", lv.voices); l->setProperty ("src", lv.keys ? "KEYS" : "MIDI"); l->setProperty ("level", lvl);
         o->setProperty ("live", juce::var (l.get()));
     }
+    bool presetChanged = false;
+    if (proc.presetGen.load() != presetGen)                  // a preset picked in the DAW's own menu: the page shows its name
+    {
+        presetGen = proc.presetGen.load(); presetChanged = true;
+        o->setProperty ("preset", proc.uiExtras["preset"]);
+    }
     const float roll = proc.takeRollTrim();
     if (! std::isnan (roll)) o->setProperty ("roll", roll);
-    if (any || liveChanged || ! std::isnan (roll)) emit (juce::var (o.get()));
+    if (any || liveChanged || presetChanged || ! std::isnan (roll)) emit (juce::var (o.get()));
 }
 
 /* ------------------------------------------------------------ a check of the whole chain (page <-> bridge <-> engine) */
@@ -193,6 +222,13 @@ void SynthEditor::uiTestStep()
         js ("page", "JSON.stringify({ kit: !!window.__sirenKit, cutoff: window.__sirenKit.S['syn.flt.cutoff'] })");
         js ("set+note", "(() => { const K = window.__sirenKit; K.set('syn.flt.cutoff', 2345, 'ui'); window.obsSynth.noteOut(60, true, .9); return 'sent'; })()");
     }
+    // a host's late echo: the page turns a knob 2345 -> 3000; the host plays 2345 and then 3000 back into the plugin. The page
+    // must never jump back to 2345 (that was the knobs "not working" in Cubase)
+    if (uiTestTick == 30 * 7)
+        js ("knob turn", "(() => { const K = window.__sirenKit; window.__jumps = []; K.onChange((id, v, from) => { if (id === 'syn.flt.cutoff' && from === 'plugin') window.__jumps.push(Math.round(v)); }); K.set('syn.flt.cutoff', 3000, 'ui'); return 'sent'; })()");
+    if (uiTestTick == 30 * 7 + 9) if (auto* q = proc.apvts.getParameter ("syn.flt.cutoff")) { const float n = q->convertTo0to1 (2345.f); q->setValue (n); q->sendValueChangedMessageToListeners (n); }   // the echo, late (as the VST3 wrapper plays it)
+    if (uiTestTick == 30 * 7 + 13) if (auto* q = proc.apvts.getParameter ("syn.flt.cutoff")) { const float n = q->convertTo0to1 (3000.f); q->setValue (n); q->sendValueChangedMessageToListeners (n); }
+    if (uiTestTick == 30 * 7 + 20) js ("after the echo (page cutoff, jumps from the plugin)", "JSON.stringify({ cutoff: Math.round(window.__sirenKit.S['syn.flt.cutoff']), jumps: window.__jumps })");
     if (uiTestTick == 30 * 8)
     {
         const auto lv = proc.live();
@@ -201,7 +237,15 @@ void SynthEditor::uiTestStep()
         js ("note off", "(() => { window.obsSynth.noteOut(60, false); return 'sent'; })()");
     }
     if (uiTestTick == 30 * 9) js ("page after automation", "JSON.stringify({ res: window.__sirenKit.S['syn.flt.res'] })");
-    if (uiTestTick == 30 * 10)
+    if (uiTestTick == 30 * 10)                                  // a preset from the browser reaches the engine
+        js ("preset", "(async () => { const w = ms => new Promise(r => setTimeout(r, ms)); const errs = []; window.addEventListener('error', e => errs.push(String(e.message)));"
+                      " const pb = [...document.querySelectorAll('.sy-dev button')].find(b => b.textContent.includes('PRESETS')); if (!document.querySelector('.sy-pr')) pb.click(); await w(300);"
+                      " const t = [...document.querySelectorAll('.sy-pr')]; const d = t.find(x => x.textContent.startsWith('Dark Pad')); if (!d) return 'tiles: ' + t.length; d.click(); await w(300);"
+                      " const K = window.__sirenKit; return JSON.stringify({ tiles: t.length, name: K.presetName ? K.presetName() : null, cutoff: K.S['syn.flt.cutoff'], att: K.S['syn.env.a.att'], errs }); })()");
+    if (uiTestTick == 30 * 12)
+        uiTestLog.add ("engine after the preset: cutoff " + juce::String (proc.apvts.getRawParameterValue ("syn.flt.cutoff")->load()) + ", attack " + juce::String (proc.apvts.getRawParameterValue ("syn.env.a.att")->load())
+                       + ", trim " + juce::String (proc.apvts.getRawParameterValue ("syn.trim")->load()));
+    if (uiTestTick == 30 * 13)
     {
         uiTestFile.replaceWithText (uiTestLog.joinIntoString ("\n") + "\n");
         if (auto* app = juce::JUCEApplicationBase::getInstance()) app->systemRequestedQuit();

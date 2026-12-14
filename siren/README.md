@@ -15,6 +15,9 @@ and delay after it.
 
 The window needs the Microsoft Edge WebView2 Runtime, which is part of Windows 10 and 11.
 
+If something in the window doesn't respond, the plugin keeps a short log of what it did and any errors in
+`%APPDATA%\Obsidian Synth\log.txt` (paste `%APPDATA%\Obsidian Synth` into Explorer's address bar).
+
 ## Playing it
 
 - **VOICE**: POLY (every note on its own, up to 16; set how many under the note display), MONO (one note at a time;

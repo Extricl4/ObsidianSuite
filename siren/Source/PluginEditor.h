@@ -28,8 +28,10 @@ private:
     juce::String fallbackMessage;
     juce::ComponentBoundsConstrainer constrainer;
     std::array<float, P_COUNT> pageVals {};                 // what the page shows (so only real changes are sent)
+    std::array<double, P_COUNT> uiSetAt {};                 // when the page last moved each setting: the host's echo of those moves isn't sent back
     bool pageReady = false; int stateGen = 0;
-    int lastLiveNote = -2, lastLiveVoices = -1; float lastLiveLevel = -1;
+    int lastLiveNote = -2, lastLiveVoices = -1; float lastLiveLevel = -1; int presetGen = 0;
+    void log (const juce::String& line);                   // the window's own errors, into <app data>/Obsidian Synth/log.txt
     void uiTestStep();                                     // OBS_UITEST=<report file>: drives the page and checks the bridge
     juce::File uiTestFile; int uiTestTick = 0; juce::StringArray uiTestLog;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SynthEditor)

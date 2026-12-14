@@ -35,6 +35,10 @@ public:
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram (int) override {}
     const juce::String getProgramName (int) override { return "Default"; }
+    /** loads factory preset `index` (0-based, as the page's list): every sound setting, not the playing ones (VOICE, VOICES,
+        PITCH BEND, VELOCITY, TUNING, OUTPUT) */
+    void loadFactoryPreset (int index);
+    std::atomic<int> presetGen { 0 };                                // bumped when a preset was loaded here (the page shows its name)
     void changeProgramName (int, const juce::String&) override {}
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
@@ -58,6 +62,7 @@ public:
     std::atomic<int> resets { 0 };                                   // times the engine had to be reset (a NaN): for the tests
 
     Engine& engineForTests() noexcept { return engine; }
+    juce::String wrapperTypeName() const { return juce::AudioProcessor::getWrapperTypeDescription (wrapperType); }
 
 private:
     struct Cmd { enum Type { KeyOn, KeyOff } type; int note; float vel; };
@@ -77,6 +82,7 @@ private:
     juce::AbstractFifo fifo { 512 }; std::array<Cmd, 512> cmds {};
     juce::CriticalSection pushLock;
     bool keysPlaying = false;
+    int program = 0;
 
     std::atomic<int> liveNote { -1 }, liveVoices { 0 }; std::atomic<bool> liveKeys { false }; std::atomic<float> liveLevel { 0 };
 
