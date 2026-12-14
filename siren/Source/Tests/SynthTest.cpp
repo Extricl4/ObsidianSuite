@@ -113,9 +113,51 @@ static std::vector<Ev> chord (std::initializer_list<int> notes, double on, doubl
     return e;
 }
 
+/* --levels presets.json out.json: each preset's loudness on the engine itself (before the output stage), with its trim
+   at 0: the loudest 400 ms of a held C4 and of a held C3-E3-G3 triad, averaged in dB. tools/level_presets.py turns
+   them into siren_trim.js. */
+static int runLevels (const juce::File& in, const juce::File& outFile)
+{
+    const double SR = 48000; Engine e; e.prepare (SR);
+    auto j = juce::JSON::parse (in);
+    auto* list = j["presets"].getArray(); if (list == nullptr) { std::printf ("no presets in %s\n", in.getFullPathName().toRawUTF8()); return 1; }
+    juce::DynamicObject::Ptr res (new juce::DynamicObject());
+    for (auto& pr : *list)
+    {
+        Snapshot S; for (int i = 0; i < P_COUNT; ++i) S.v[(size_t) i] = (float) paramDefs()[i].def;
+        if (auto* o = pr["v"].getDynamicObject()) for (auto& kv : o->getProperties()) { const int i = paramIndex (kv.name.toString()); if (i >= 0) S.v[(size_t) i] = (float) (double) kv.value; }
+        S.v[P_trim] = 0; S.v[P_level] = 0;
+        double sum = 0;
+        for (int take = 0; take < 2; ++take)
+        {
+            e.reset();
+            if (take == 0) e.noteOn (60, .8f, S); else { e.noteOn (48, .8f, S); e.noteOn (52, .8f, S); e.noteOn (55, .8f, S); }
+            const int total = (int) (SR * 3), win = (int) (SR * .4);
+            std::vector<double> sq ((size_t) total);
+            float L[512], R[512];
+            for (int off = 0; off < total; off += 512)
+            {
+                const int len = std::min (512, total - off);
+                std::fill (L, L + len, 0.f); std::fill (R, R + len, 0.f);
+                e.render (S, L, R, len);
+                for (int s = 0; s < len; ++s) { const double m = (L[s] + R[s]) * .5; sq[(size_t) (off + s)] = m * m; }
+            }
+            double acc = 0, best = 0;
+            for (int s = 0; s < total; ++s) { acc += sq[(size_t) s]; if (s >= win) acc -= sq[(size_t) (s - win)]; if (s >= win - 1) best = std::max (best, acc / win); }
+            sum += db (std::sqrt (best));
+        }
+        res->setProperty (pr["name"].toString(), sum / 2);
+    }
+    outFile.replaceWithText (juce::JSON::toString (juce::var (res.get())));
+    std::printf ("%d presets measured\n", list->size());
+    return 0;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (argc > 3 && juce::String (argv[1]) == "--levels")
+        return runLevels (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]));
     const juce::File out (argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]) : juce::File::getCurrentWorkingDirectory().getChildFile ("test-out"));
     out.createDirectory();
     const double SR = 48000;

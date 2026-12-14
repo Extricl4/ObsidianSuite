@@ -1304,7 +1304,7 @@ let undoState = null;
 const rr = (a, b) => a + Math.random() * (b - a), ri = (a, b) => Math.floor(rr(a, b + 1)), pick = a => a[Math.floor(Math.random() * a.length)];
 const wpick = ws => { let t = Math.random() * ws.reduce((x, y) => x + y, 0); for (let i = 0; i < ws.length; i++) { t -= ws[i]; if (t <= 0) return i; } return ws.length - 1; };
 const ROLL_TARGET = -23.5;                                          // dB, before the output level: where the presets sit
-const KEEP = ['syn.sens', 'syn.gate', 'syn.dyn', 'syn.key', 'syn.scale', 'syn.tune', 'syn.mix', 'syn.level', 'syn.post', 'syn.power', 'syn.env.a.att', 'syn.env.a.dec', 'syn.env.a.sus', 'syn.env.a.rel'];
+const KEEP = ['syn.sens', 'syn.gate', 'syn.dyn', 'syn.key', 'syn.scale', 'syn.tune', 'syn.mix', 'syn.level', 'syn.post', 'syn.power', 'syn.vmode', 'syn.poly', 'syn.bendr'];   // (the amp envelope is part of a sound: presets and DICE set it)
 function keepUndo(withAether) { undoState = { S: { ...S }, steps: steps.map(s => ({ ...s })), name: prName, atm: !!withAether, aether: withAether && kit.aetherState ? kit.aetherState() : null }; undo.disabled = false; }
 const isSyn = id => id.startsWith('syn.'), isAtm = id => id.startsWith('atm.');
 function flash() { screen.classList.remove('sy-flash'); void screen.offsetWidth; screen.classList.add('sy-flash'); }
