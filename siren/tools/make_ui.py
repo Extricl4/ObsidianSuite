@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SIREN: builds the UI (WebUI/index.html, its fonts, grain.png and fx-worklet.js) from ui/src. The plugin compiles WebUI/ in;
+"""Obsidian Synth: builds the UI (WebUI/index.html, its fonts, grain.png, fx-worklet.js and obsidian-bridge.js) from ui/src. The plugin compiles WebUI/ in;
 the same index.html also runs in a browser on its own (Web Audio sound). Run after changing anything in ui/src.
 
 Builds SIREN on its own: the synth only (no ORPHEUS, no AETHER),
@@ -12,6 +12,7 @@ subprocess.run(['python3', 'build.py'], cwd=os.path.join(HERE, 'ui/src'), check=
 for d in ('fonts',):
     shutil.rmtree(os.path.join(OUT, d), ignore_errors=True); shutil.copytree(os.path.join(HERE, 'ui', d), os.path.join(OUT, d))
 shutil.copy(os.path.join(HERE, 'ui/grain.png'), OUT)
+shutil.copy(os.path.join(HERE, 'ui/obsidian-bridge.js'), OUT)          # the plugin adds it to the page (PluginEditor.cpp)
 
 p = os.path.join(OUT, 'index.html'); h = open(p).read()
 h = h.replace('<title>Obsidian Amp Sim Demo</title>', '<title>Obsidian Synth</title><meta name="claude:search" content="Obsidian Synth, a wavetable synth instrument with two oscillators, sub and noise, seven filters, amp and filter envelopes, LFO and ten effects. Play it with the on-screen keyboard or computer keys; dark hardware-style faceplate with machined knobs. Like a VST synth plugin for a DAW piano roll.">', 1)

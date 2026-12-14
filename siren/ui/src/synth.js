@@ -764,9 +764,10 @@ const dblW = pushBtn(() => on('syn.fx.dbl'), v => set('syn.fx.dbl', v ? 1 : 0, '
 onChange(i => { if (i === 'syn.fx.dbl') dblW._draw(); });
 const mini = null;
 const vmodeW = sel('syn.vmode', 'VOICE', ['POLY', 'MONO', 'LEGATO'], { span: 120, tip: 'POLY: every note rings on its own, chords too · MONO: one note at a time · LEGATO: one note, and the next one glides from it without restarting' });
-onChange(i => { if (i === 'syn.vmode') set('syn.legato', Math.round(S['syn.vmode']) === 2 ? 1 : 0, 'ui'); });
+onChange(i => { if (i === 'syn.vmode') { const l = Math.round(S['syn.vmode']) === 2 ? 1 : 0; if (S['syn.legato'] !== l) set('syn.legato', l, 'ui'); }
+  if (i === 'syn.legato') { const m = Math.round(S['syn.vmode']); if (on('syn.legato') && m !== 2) set('syn.vmode', 2, 'ui'); else if (!on('syn.legato') && m === 2) set('syn.vmode', 0, 'ui'); } });   // KEYS' SLIDE is LEGATO too
 stripGroups(topStrip, [powerW,
-  mknob('syn.glide', 'GLIDE', { tip: 'Slide time between notes (MONO and LEGATO; in POLY only when notes overlap with LEGATO off it does nothing)' }),
+  mknob('syn.glide', 'GLIDE', { tip: 'Slide time from one note to the next (in MONO and LEGATO)' }),
   sel('syn.char', 'CHARACTER', ['CLEAN', 'ANALOG', '8-BIT', 'VHS'], { span: 180, tip: 'Clean, warm analog drift, chiptune, or wobbly tape' }),
   vmodeW], ledW, [
   mknob('syn.dyn', 'VELOCITY', { tip: 'How much harder notes (higher velocity) play louder and brighter. 0%: every note the same' }),
