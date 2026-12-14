@@ -217,11 +217,12 @@ css.textContent = `
 .sy-mk:hover .cap { box-shadow: 0 0 0 2px #b0afaa, 0 0 0 3px #232326, inset 0 1px 1px rgba(255,255,255,.3), inset 0 -4px 8px rgba(0,0,0,.7); }
 /* selector (chicken-head) knob with its positions around it */
 .sy-sel { position: relative; width: 150px; height: 104px; }
-.sy-sel .dial { position: absolute; left: 50%; top: 64px; margin: -33px 0 0 -33px; }
-.sy-sel .dial .ptr { transition: transform .12s; }
-.sy-sel .opt { position: absolute; font-size: 8.5px; font-weight: 600; letter-spacing: .12em; color: #7c7c83; cursor: pointer; transform: translate(-50%, -50%); white-space: nowrap; padding: 2px 3px; }
+.sy-sel .dial { position: absolute; left: 50%; top: 40px; width: 48px; height: 48px; margin-left: -24px; border-radius: 50%; cursor: ns-resize; touch-action: none;
+  background: radial-gradient(circle at 38% 30%, #4a4a50, #18181b 60%, #0c0c0d); box-shadow: 0 0 0 2px #8f8e89, 0 0 0 3px #232326, 0 6px 10px rgba(0,0,0,.8); }
+.sy-sel .dial svg { position: absolute; inset: -10px; width: 68px; height: 68px; overflow: visible; transition: transform .12s; }
+.sy-sel .opt { position: absolute; font-size: 8.5px; font-weight: 600; letter-spacing: .1em; color: #6f6f76; cursor: pointer; transform: translate(-50%, -50%); white-space: nowrap; padding: 2px 3px; }
 .sy-sel .opt:hover { color: #e9e6df; }
-.sy-sel .opt.on { color: #fbf7ee; text-shadow: 0 0 8px var(--accent), 0 0 2px var(--accent); }
+.sy-sel .opt.on { color: var(--accent); text-shadow: 0 0 6px var(--accent); }
 /* bat-lever toggle switch */
 .sy-pb { position: relative; width: 54px; height: 54px; margin-top: 4px; border: none; padding: 0; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center;
   background: radial-gradient(circle, #050506 58%, #1d1d20 61%, #57565a 66%, #1b1b1e 71%, #2c2c30 100%);
@@ -630,17 +631,13 @@ function sel(id, label, names, o = {}) {
   const n = names.length, span = o.span || (n > 5 ? 240 : 150), w = el('div', 'sy-hw');
   w.appendChild(el('span', 'sy-eng', label));
   const s = el('div', 'sy-sel'); s.dataset.param = id; if (o.tip) s.title = o.tip;
-  /* the same dial as GLIDE, WIDTH and OUTPUT (sy-mk), with one tick per position: the chosen one lit */
-  const dial = el('div', 'dial sy-mk', '<svg viewBox="0 0 66 66"></svg><i class="knurl"></i><i class="cap"><b class="ptr"></b></i>');
+  const dial = el('div', 'dial', '<svg viewBox="-34 -34 68 68"><path d="M0 -31 C5 -31 7 -20 8 -8 C9 4 6 12 0 12 C-6 12 -9 4 -8 -8 C-7 -20 -5 -31 0 -31 Z" fill="url(#sySelG)" stroke="#8f8e89" stroke-width="1"/><line x1="0" y1="-28" x2="0" y2="-16" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round"/><circle r="5" fill="#0c0c0d" stroke="#3a3a40"/></svg>');
+  s.appendChild(dial);
   const angleOf = i => -span / 2 + span * i / Math.max(1, n - 1);
-  const svgT = dial.querySelector('svg');
-  const lines = names.map((_, i) => { const a = angleOf(i) * Math.PI / 180, ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-    ln.setAttribute('x1', 33 + 26.5 * Math.sin(a)); ln.setAttribute('y1', 33 - 26.5 * Math.cos(a)); ln.setAttribute('x2', 33 + 32 * Math.sin(a)); ln.setAttribute('y2', 33 - 32 * Math.cos(a)); svgT.appendChild(ln); return ln; });
-  s.append(dial);
   const opts = names.map((t, i) => { const a = angleOf(i) * Math.PI / 180, b = el('span', 'opt', t);
-    b.style.left = (75 + Math.sin(a) * 60) + 'px'; b.style.top = (64 - Math.cos(a) * 47) + 'px'; b.onclick = () => set(id, i, 'ui'); s.appendChild(b); return b; });
-  const svg = dial.querySelector('.ptr');
-  const draw = () => { const i = Math.round(S[id]); svg.style.transform = 'rotate(' + angleOf(i) + 'deg)'; opts.forEach((b, k) => b.classList.toggle('on', k === i)); lines.forEach((l, k) => l.classList.toggle('on', k === i)); };
+    b.style.left = (75 + Math.sin(a) * 56) + 'px'; b.style.top = (64 - Math.cos(a) * 42) + 'px'; b.onclick = () => set(id, i, 'ui'); s.appendChild(b); return b; });
+  const svg = dial.querySelector('svg');
+  const draw = () => { const i = Math.round(S[id]); svg.style.transform = 'rotate(' + angleOf(i) + 'deg)'; opts.forEach((b, k) => b.classList.toggle('on', k === i)); };
   draw(); onChange(i => { if (i === id) draw(); });
   let drag = null;
   dial.addEventListener('pointerdown', e => { if (e.button !== 0) return; e.preventDefault(); dial.setPointerCapture(e.pointerId); drag = { y: e.clientY, v: Math.round(S[id]) }; });
