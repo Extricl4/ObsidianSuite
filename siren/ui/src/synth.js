@@ -217,24 +217,8 @@ css.textContent = `
 .sy-mk:hover .cap { box-shadow: 0 0 0 2px #b0afaa, 0 0 0 3px #232326, inset 0 1px 1px rgba(255,255,255,.3), inset 0 -4px 8px rgba(0,0,0,.7); }
 /* selector (chicken-head) knob with its positions around it */
 .sy-sel { position: relative; width: 150px; height: 104px; }
-.sy-sel .well { position: absolute; left: 50%; top: 64px; width: 72px; height: 72px; margin: -36px 0 0 -36px; border-radius: 50%; pointer-events: none;
-  background: radial-gradient(circle, #060607 52%, #121214 66%, #1b1b1f 100%); box-shadow: inset 0 3px 7px rgba(0,0,0,.95), inset 0 -1px 0 rgba(255,255,255,.06), 0 1px 0 rgba(255,255,255,.07); }
-.sy-sel .marks { position: absolute; left: 50%; top: 64px; width: 100px; height: 100px; margin: -50px 0 0 -50px; overflow: visible; pointer-events: none; }
-.sy-sel .marks .trk { fill: none; stroke: #38383e; stroke-width: 1.2; opacity: .8; }
-.sy-sel .marks line { stroke: #45454b; stroke-width: 2; stroke-linecap: round; transition: stroke .15s; }
-.sy-sel .marks line.on { stroke: var(--accent); filter: drop-shadow(0 0 3px var(--accent)); }
-.sy-sel .dial { position: absolute; left: 50%; top: 64px; width: 50px; height: 50px; margin: -25px 0 0 -25px; border-radius: 50%; cursor: ns-resize; touch-action: none;
-  background: radial-gradient(circle, transparent 62%, rgba(0,0,0,.45) 100%), repeating-conic-gradient(#46464c 0deg 3deg, #141416 3deg 6deg);
-  box-shadow: 0 7px 12px rgba(0,0,0,.9), 0 2px 3px rgba(0,0,0,.95), 0 0 0 1px #0a0a0b; }
-.sy-sel .dial .cap { position: absolute; inset: 6px; border-radius: 50%;
-  background: radial-gradient(circle at 34% 24%, rgba(255,255,255,.25), transparent 40%), conic-gradient(from 210deg, #2b2b30, #55555c 16%, #232327 38%, #44444a 60%, #1d1d20 82%, #2b2b30);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 -3px 6px rgba(0,0,0,.7), 0 0 0 1px #0b0b0c; }
-.sy-sel .dial .rot { position: absolute; inset: 0; transition: transform .16s cubic-bezier(.3,1.5,.5,1); }
-.sy-sel .dial .fin { position: absolute; left: 50%; top: -3px; width: 12px; height: 34px; margin-left: -6px; border-radius: 6px 6px 5px 5px;
-  background: linear-gradient(90deg, #1a1a1d, #5a5a61 35%, #8a8a90 50%, #4a4a50 65%, #18181b); box-shadow: 0 3px 5px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.35); }
-.sy-sel .dial .fin::after { content: ''; position: absolute; left: 50%; top: 3px; width: 2.4px; height: 17px; margin-left: -1.2px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 6px var(--accent), 0 0 2px var(--accent); }
-.sy-sel .dial .hub { position: absolute; left: 50%; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #3a3a40, #070708 70%); box-shadow: 0 1px 0 rgba(255,255,255,.12); }
-.sy-sel .dial:hover { box-shadow: 0 7px 12px rgba(0,0,0,.9), 0 2px 3px rgba(0,0,0,.95), 0 0 0 1px rgba(255,255,255,.18); }
+.sy-sel .dial { position: absolute; left: 50%; top: 64px; margin: -33px 0 0 -33px; }
+.sy-sel .dial .ptr { transition: transform .12s; }
 .sy-sel .opt { position: absolute; font-size: 8.5px; font-weight: 600; letter-spacing: .12em; color: #7c7c83; cursor: pointer; transform: translate(-50%, -50%); white-space: nowrap; padding: 2px 3px; }
 .sy-sel .opt:hover { color: #e9e6df; }
 .sy-sel .opt.on { color: #fbf7ee; text-shadow: 0 0 8px var(--accent), 0 0 2px var(--accent); }
@@ -646,18 +630,16 @@ function sel(id, label, names, o = {}) {
   const n = names.length, span = o.span || (n > 5 ? 240 : 150), w = el('div', 'sy-hw');
   w.appendChild(el('span', 'sy-eng', label));
   const s = el('div', 'sy-sel'); s.dataset.param = id; if (o.tip) s.title = o.tip;
-  const dial = el('div', 'dial', '<i class="cap"></i><i class="rot"><i class="fin"></i></i><i class="hub"></i>');
+  /* the same dial as GLIDE, WIDTH and OUTPUT (sy-mk), with one tick per position: the chosen one lit */
+  const dial = el('div', 'dial sy-mk', '<svg viewBox="0 0 66 66"></svg><i class="knurl"></i><i class="cap"><b class="ptr"></b></i>');
   const angleOf = i => -span / 2 + span * i / Math.max(1, n - 1);
-  const pt = (deg, r) => { const a = deg * Math.PI / 180; return [(Math.sin(a) * r).toFixed(2), (-Math.cos(a) * r).toFixed(2)]; };
-  const [ax, ay] = pt(-span / 2, 44), [bx, by] = pt(span / 2, 44);
-  const marks = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); marks.setAttribute('class', 'marks'); marks.setAttribute('viewBox', '-50 -50 100 100');
-  marks.innerHTML = '<path class="trk" d="M' + ax + ' ' + ay + 'A44 44 0 ' + (span > 180 ? 1 : 0) + ' 1 ' + bx + ' ' + by + '"/>' +
-    names.map((_, i) => { const [x1, y1] = pt(angleOf(i), 39), [x2, y2] = pt(angleOf(i), 46); return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '"/>'; }).join('');
-  s.append(el('i', 'well'), marks, dial);
-  const lines = [...marks.querySelectorAll('line')];
+  const svgT = dial.querySelector('svg');
+  const lines = names.map((_, i) => { const a = angleOf(i) * Math.PI / 180, ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    ln.setAttribute('x1', 33 + 26.5 * Math.sin(a)); ln.setAttribute('y1', 33 - 26.5 * Math.cos(a)); ln.setAttribute('x2', 33 + 32 * Math.sin(a)); ln.setAttribute('y2', 33 - 32 * Math.cos(a)); svgT.appendChild(ln); return ln; });
+  s.append(dial);
   const opts = names.map((t, i) => { const a = angleOf(i) * Math.PI / 180, b = el('span', 'opt', t);
-    b.style.left = (75 + Math.sin(a) * 71) + 'px'; b.style.top = (64 - Math.cos(a) * 56) + 'px'; b.onclick = () => set(id, i, 'ui'); s.appendChild(b); return b; });
-  const svg = dial.querySelector('.rot');
+    b.style.left = (75 + Math.sin(a) * 60) + 'px'; b.style.top = (64 - Math.cos(a) * 47) + 'px'; b.onclick = () => set(id, i, 'ui'); s.appendChild(b); return b; });
+  const svg = dial.querySelector('.ptr');
   const draw = () => { const i = Math.round(S[id]); svg.style.transform = 'rotate(' + angleOf(i) + 'deg)'; opts.forEach((b, k) => b.classList.toggle('on', k === i)); lines.forEach((l, k) => l.classList.toggle('on', k === i)); };
   draw(); onChange(i => { if (i === id) draw(); });
   let drag = null;
