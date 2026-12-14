@@ -143,7 +143,9 @@ int main (int argc, char** argv)
             juce::SharedResourcePointer<Library> lib;
             auto inst = ok ? lib->installFrom (tmp, i, r, err) : Installed();
             tmp.deleteFile();
-            check (inst.valid(), i.name + ": downloads " + r.tag + " (" + juce::String (r.zipSize / 1024) + " KB) and unpacks " + (inst.valid() ? inst.vst3.getFileName() : err));
+            check (inst.valid(), i.name + ": downloads " + r.tag + " (" + juce::String (r.zipSize / 1024) + " KB) and unpacks " + (inst.valid() ? inst.vst3.getFileName() : err)
+                   + (r.zipSha.isNotEmpty() ? " (checksum ok)" : ""));
+            if (inst.valid()) inst.vst3.getParentDirectory().deleteRecursively();   // the checks below start from an empty library
         }
     }
 
