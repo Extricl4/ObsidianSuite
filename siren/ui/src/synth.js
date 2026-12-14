@@ -208,8 +208,8 @@ css.textContent = `
 .sy-mk { position: relative; width: 66px; height: 66px; cursor: ns-resize; touch-action: none; }
 .sy-mk svg { position: absolute; inset: 0; overflow: visible; }
 .sy-mk svg line { stroke: rgba(233,230,223,.26); stroke-width: 1.6; stroke-linecap: round; }
-.sy-mk svg line.on { stroke: var(--accent); filter: drop-shadow(0 0 2px var(--accent)); }
-.sy-mk .knurl { position: absolute; inset: 9px; border-radius: 50%; background: repeating-conic-gradient(#3c3c42 0deg 4deg, #121214 4deg 8deg); box-shadow: 0 6px 10px rgba(0,0,0,.85), 0 2px 3px rgba(0,0,0,.9); }
+.sy-mk svg line.on { stroke: var(--accent); filter: drop-shadow(0 0 2.5px var(--accent)); }
+.sy-mk .knurl { position: absolute; inset: 9px; border-radius: 50%; background: radial-gradient(circle, transparent 60%, rgba(0,0,0,.35) 100%), repeating-conic-gradient(#45454b 0deg 2.5deg, #141416 2.5deg 5deg); box-shadow: 0 6px 10px rgba(0,0,0,.85), 0 2px 3px rgba(0,0,0,.9); }
 .sy-mk .cap { position: absolute; inset: 14px; border-radius: 50%; background: radial-gradient(circle at 36% 26%, #55555c 0%, #1d1d21 46%, #0b0b0c 100%);
   box-shadow: 0 0 0 2px #8f8e89, 0 0 0 3px #232326, inset 0 1px 1px rgba(255,255,255,.3), inset 0 -4px 8px rgba(0,0,0,.7); }
 .sy-mk .ptr { position: absolute; inset: 0; }
@@ -288,12 +288,20 @@ css.textContent = `
 .sy-ctl { display: flex; flex-direction: column; align-items: center; min-width: 0; }
 .sy-kn { position: relative; flex: none; cursor: ns-resize; touch-action: none; border-radius: 50%; }
 .sy-kn > i { position: absolute; border-radius: 50%; }
-.sy-kn .a { inset: 0; -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 3.2px), #000 calc(100% - 2.6px), #000 calc(100% - .5px), transparent 100%); mask: radial-gradient(closest-side, transparent calc(100% - 3.2px), #000 calc(100% - 2.6px), #000 calc(100% - .5px), transparent 100%); }
-.sy-kn .c { inset: 16%; background: repeating-conic-gradient(#2e2e33 0deg 3deg, #151517 3deg 6deg); box-shadow: 0 4px 8px rgba(0,0,0,.8), 0 1px 2px rgba(0,0,0,.9); }
-.sy-kn .c > i { position: absolute; inset: 6%; border-radius: 50%; background: radial-gradient(circle at 38% 22%, rgba(255,255,255,.1), transparent 45%), radial-gradient(circle at 50% 15%, #47474d 0%, #212124 55%, #131315 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,.2), inset 0 -3px 6px rgba(0,0,0,.6); }
+.sy-kn .ring { position: absolute; inset: -3px; width: calc(100% + 6px); height: calc(100% + 6px); overflow: visible; }
+.sy-kn .ring path { fill: none; stroke-width: 2.6; stroke-linecap: round; }
+.sy-kn .ring .trk { stroke: #1e1e23; stroke-width: 3.4; filter: drop-shadow(0 1px 0 rgba(255,255,255,.07)); }
+.sy-kn .ring .val { stroke: var(--sc, var(--accent)); filter: drop-shadow(0 0 2.2px var(--sc, var(--accent))); transition: stroke-dasharray .05s linear; }
+.sy-kn .ring .e { fill: #4a4a50; }
+.sy-kn .c { inset: 13%; background: repeating-conic-gradient(#3a3a40 0deg 2.5deg, #141416 2.5deg 5deg);
+  box-shadow: 0 5px 9px rgba(0,0,0,.85), 0 1px 2px rgba(0,0,0,.95), inset 0 0 0 1px rgba(255,255,255,.05); }
+.sy-kn .c > i { position: absolute; inset: 9%; border-radius: 50%;
+  background: radial-gradient(circle at 34% 24%, rgba(255,255,255,.22), transparent 38%), conic-gradient(from 200deg, #2a2a2f, #4c4c53 18%, #222226 40%, #3d3d43 62%, #1c1c1f 82%, #2a2a2f);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.28), inset 0 -2px 4px rgba(0,0,0,.7), 0 0 0 1px #0a0a0b; }
+.sy-kn .c > i::before { content: ''; position: absolute; inset: 20%; border-radius: 50%; background: radial-gradient(circle at 45% 35%, #2a2a2f, #111113 75%); box-shadow: inset 0 1px 2px rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.1); }
 .sy-kn .c > i > b { position: absolute; inset: 0; }
-.sy-kn .c > i > b::after { content: ''; position: absolute; left: 50%; top: 7%; width: 2.4px; height: 30%; margin-left: -1.2px; border-radius: 2px; background: #f4f1ea; }
-.sy-kn:hover .c { box-shadow: 0 4px 8px rgba(0,0,0,.8), 0 0 0 1px rgba(255,255,255,.07); }
+.sy-kn .c > i > b::after { content: ''; position: absolute; left: 50%; top: 4%; width: 2.2px; height: 26%; margin-left: -1.1px; border-radius: 2px; background: var(--sc, var(--accent)); box-shadow: 0 0 4px var(--sc, var(--accent)); }
+.sy-kn:hover .c, .sy-kn.drag .c { box-shadow: 0 5px 9px rgba(0,0,0,.85), 0 1px 2px rgba(0,0,0,.95), 0 0 0 1px rgba(255,255,255,.14); }
 .sy-kl { font-size: 8.5px; font-weight: 600; letter-spacing: .16em; color: #a3a3a8; margin-top: 5px; white-space: nowrap; }
 .sy-kv { font-size: 10.5px; color: #e9e6df; font-variant-numeric: tabular-nums; white-space: nowrap; margin-top: 2px; }
 /* small switches */
@@ -343,7 +351,10 @@ css.textContent = `
 /* bottom band: presets, name badge, reset, dice */
 .sy-bot { position: absolute; left: 40px; right: 40px; bottom: 22px; height: 70px; display: flex; align-items: center; justify-content: space-between; }
 .sy-badge { position: absolute; left: 50%; top: 4px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; pointer-events: none; }
-.sy-badge b { font-family: 'Cinzel', 'Saira', serif; font-size: 30px; font-weight: 700; letter-spacing: .32em; margin-right: -.32em; line-height: 1; color: transparent;
+.sy-badge .logo { display: flex; align-items: center; gap: 12px; }
+.sy-badge .gem { width: 22px; height: 24px; flex: none; overflow: visible; filter: drop-shadow(0 0 6px rgba(243,234,216,.35)) drop-shadow(0 1px 1px rgba(0,0,0,.7)); }
+.sy-badge s { text-decoration: none; font-family: 'Saira', sans-serif; font-size: 10px; font-weight: 600; letter-spacing: .5em; margin-right: -.5em; color: var(--accent); align-self: center; padding-top: 3px; }
+.sy-badge b { font-family: 'Cinzel', 'Saira', serif; font-size: 26px; font-weight: 700; letter-spacing: .26em; margin-right: -.1em; line-height: 1; color: transparent;
   background: linear-gradient(180deg, #f4f1ea 0%, #a7a49c 55%, #e9e6df 100%); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 2px 0 rgba(0,0,0,.9)); }
 .sy-badge span { margin-top: 6px; font-size: 8.5px; font-weight: 600; letter-spacing: .5em; margin-right: -.5em; color: #8d8d93; }
 .sy-badge .pn { --pc: var(--accent); display: flex; align-items: center; gap: 8px; margin-top: 7px; max-width: 380px; font-size: 11px; font-weight: 600; letter-spacing: .26em; margin-right: -.26em;
@@ -352,7 +363,7 @@ css.textContent = `
 .sy-badge .pn u { overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
 .sy-badge .pn em { flex: none; font-style: normal; font-size: 8px; letter-spacing: .2em; color: var(--pc); opacity: .85; }
 .sy-wave { position: absolute; top: 18px; width: 92px; height: 24px; opacity: .45; color: var(--accent); }
-.sy-wave.l { right: calc(50% + 136px); } .sy-wave.r { left: calc(50% + 136px); transform: scaleX(-1); }
+.sy-wave.l { right: calc(50% + 178px); width: 62px; } .sy-wave.r { left: calc(50% + 178px); width: 62px; transform: scaleX(-1); }
 .sy-prwrap { display: flex; align-items: center; gap: 12px; } .sy-prwrap .sy-kbbtn { margin-left: 10px; }
 .sy-prbtn .tx small { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); opacity: .95; font-size: 11px; font-weight: 600; letter-spacing: .04em; }
 .sy-prnav { display: flex; gap: 4px; }
@@ -514,17 +525,16 @@ const ARC0 = 225;                     // knob arc: 270 degrees starting bottom-l
 function knob(id, o = {}) {
   const size = o.size || 38, p = P[id];
   const c = el('div', 'sy-ctl');
-  const k = el('div', 'sy-kn', '<i class="a"></i><i class="c"><i><b></b></i></i>');
+  const k = el('div', 'sy-kn', '<svg class="ring" viewBox="0 0 40 40"><path class="trk" d="M8.33 31.67A16.5 16.5 0 1 1 31.67 31.67" pathLength="100"/><path class="val" d="M8.33 31.67A16.5 16.5 0 1 1 31.67 31.67" pathLength="100"/><circle class="e" cx="8.33" cy="31.67" r=".9"/><circle class="e" cx="31.67" cy="31.67" r=".9"/></svg><i class="c"><i><b></b></i></i>');
   k.style.width = k.style.height = size + 'px'; k.dataset.param = id;
   c.appendChild(k);
   if (o.label !== false) { c.appendChild(el('span', 'sy-kl', o.label || '')); c.appendChild(el('span', 'sy-kv')); }
-  const a = k.querySelector('.a'), r = k.querySelector('b'), kv = c.querySelector('.sy-kv');
+  const a = k.querySelector('.val'), r = k.querySelector('b'), kv = c.querySelector('.sy-kv');
   const bip = p.min < 0 && p.max > 0 && p.type !== 'int';
   const draw = () => {
     const t = toN(id), deg = 270 * t;
-    if (bip) { const z = 270 * toN(id, 0), lo = Math.min(deg, z), hi = Math.max(deg, z);
-      a.style.background = 'conic-gradient(from 225deg, #2b2b30 0deg ' + lo + 'deg, var(--sc, var(--accent)) ' + lo + 'deg ' + hi + 'deg, #2b2b30 ' + hi + 'deg 270deg, transparent 270deg 360deg)'; }
-    else a.style.background = 'conic-gradient(from 225deg, var(--sc, var(--accent)) 0deg ' + deg + 'deg, #2b2b30 ' + deg + 'deg 270deg, transparent 270deg 360deg)';
+    const z = bip ? toN(id, 0) * 100 : 0, lo = Math.min(t * 100, z), hi = Math.max(t * 100, z);
+    a.style.strokeDasharray = Math.max(.01, hi - lo) + ' 200'; a.style.strokeDashoffset = -lo; a.style.opacity = hi - lo < .3 ? 0 : 1;
     r.style.transform = 'rotate(' + (deg - 135) + 'deg)';
     if (kv) kv.textContent = (o.fmt || fmt)(id, S[id]);
   };
@@ -1063,13 +1073,13 @@ onChange(i => { if (i === 'syn.arp.len') drawLane(); });
 /* ---- bottom band: presets, name badge, reset and dice ---- */
 const bot = el('div', 'sy-bot sy-siren'); dev.appendChild(bot);
 const prBtn = el('button', 'sy-btn sy-prbtn', '<span class="round">' + IC.list + '</span><span class="tx"><b>PRESETS</b><small class="sy-prname">Init</small></span>');
-prBtn.title = 'Browse SIREN\'s sounds: heavenly, beautiful, neutral, eerie and scary leads, pads, keys, bass and retro';
+prBtn.title = 'Browse the synth\'s sounds: heavenly, beautiful, neutral, eerie and scary leads, pads, keys, bass and retro';
 const prNav = el('div', 'sy-prnav', '<button aria-label="Previous synth preset" title="Previous preset (in the category you picked)">' + IC.prev + '</button><button aria-label="Next synth preset" title="Next preset (in the category you picked)">' + IC.next + '</button>');
 const kbBtn = el('button', 'sy-btn sy-kbbtn', '<span class="round"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M7.2 5v8.5M12 5v8.5M16.8 5v8.5" stroke-width="1.6"/><path d="M7.2 19v-5.5M12 19v-5.5M16.8 19v-5.5" stroke-width="1.2" opacity=".6"/></svg></span><span class="tx"><b>KEYS</b><small>play with mouse or keys</small></span>');
-kbBtn.title = 'Play SIREN on the screen or the computer keys (when your guitar is not around)';
+kbBtn.title = 'Play the synth with the mouse or the computer keys';
 const prWrap = el('div', 'sy-prwrap'); prWrap.append(prBtn, prNav, kbBtn);
 const waveSvg = '<svg viewBox="0 0 380 24" preserveAspectRatio="none"><path d="' + Array.from({ length: 77 }, (_, i) => (i ? 'L' : 'M') + (i * 5) + ' ' + (12 + Math.sin(i * .42) * 9 * Math.pow(i / 76, 1.6)).toFixed(1)).join(' ') + '" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
-const badge = el('div', 'sy-badge', '<b>SIREN</b><div class="pn" title="The loaded synth preset"><i></i><u>INIT</u><em></em></div>');
+const badge = el('div', 'sy-badge', '<div class="logo"><svg class="gem" aria-hidden="true" viewBox="0 0 30 32"><path d="M15 0L0 16h15z" fill="#bebaaa"/><path d="M15 0l15 16H15z" fill="#f3ead8"/><path d="M0 16l15 16V16z" fill="#464440"/><path d="M30 16L15 32V16z" fill="#78746c"/><path d="M15 .6L.8 16" stroke="#fffaf0" stroke-width=".7" opacity=".55" fill="none"/><path d="M15 .6l14.2 15.4" stroke="#fffcf4" stroke-width=".7" opacity=".7" fill="none"/></svg><b>OBSIDIAN</b><s>SYNTH</s></div><div class="pn" title="The loaded synth preset"><i></i><u>INIT</u><em></em></div>');
 const wl = el('div', 'sy-wave l', waveSvg), wr = el('div', 'sy-wave r', waveSvg);
 const diceWrap = el('div'); diceWrap.style.cssText = 'display: flex; align-items: center; gap: 22px';
 const undo = el('button', 'sy-undo', IC.undo); undo.title = 'Undo (dice, reset or preset)'; undo.disabled = true;
@@ -1467,7 +1477,7 @@ const kSeg = (opts, get, setv, tip, cap) => { const w = el('div', 'sy-keys-g'); 
 const viewSeg = kSeg([['piano', 'PIANO'], ['pads', 'PADS']], () => KB.view, v => { KB.view = v; }, 'PIANO: every note · PADS: 16 pads, only notes of the key, so every pad fits');
 const octBox = el('div', 'sy-keys-oct', '<button aria-label="Octave down">‹</button><span></span><button aria-label="Octave up">›</button>');
 octBox.title = 'Octave (computer keys: Z and X)';
-const keyPill = pill('syn.key', 'KEY', { tip: 'The key SIREN plays in (PADS, SHOW KEY and LOCK follow it)' }), scalePill = pill('syn.scale', 'SCALE', { tip: 'The scale (PADS, SHOW KEY and LOCK follow it)' });
+const keyPill = pill('syn.key', 'KEY', { tip: 'The key the keyboard plays in (PADS, SHOW KEY and LOCK follow it)' }), scalePill = pill('syn.scale', 'SCALE', { tip: 'The scale (PADS, SHOW KEY and LOCK follow it)' });
 const scaleSeg = kSeg([['all', 'ALL'], ['key', 'SHOW KEY'], ['lock', 'LOCK']], () => KB.scale, v => { KB.scale = v; },
   'ALL: every note as it is · SHOW KEY: notes outside the key fade · LOCK: notes outside the key play the nearest one in it (nothing sounds wrong)', 'NOTES');
 const velSeg = kSeg([['soft', 'SOFT'], ['hard', 'HARD'], ['height', 'BY HEIGHT']], () => KB.vel, v => { KB.vel = v; }, 'How hard the notes play. BY HEIGHT: lower on the key plays harder, like a real one', 'VELOCITY');

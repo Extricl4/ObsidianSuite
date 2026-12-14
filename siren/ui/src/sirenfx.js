@@ -131,7 +131,7 @@ if (K.motDots) K.motDots();
 
 /* ============================================================ tooltips for every control that has none */
 const PT = {
-  'syn.level': 'SIREN\'s volume', 'syn.flt.res': 'Resonance: a whistling peak at the cutoff, smooth to squelchy', 'syn.flt.drive': 'Pushes the filter: warmer, grittier, heavier',
+  'syn.level': 'The synth\'s volume', 'syn.flt.res': 'Resonance: a whistling peak at the cutoff, smooth to squelchy', 'syn.flt.drive': 'Pushes the filter: warmer, grittier, heavier',
   'syn.flt.cutoff': 'Where the filter cuts: low is dark and muffled, high is bright', 'syn.flt.env': 'How far the FILTER ENVELOPE opens the filter on each chord (minus closes it)', 'syn.flt.key': 'Higher notes get a brighter filter',
   'syn.flt.type': 'The filter: LDR24 / LDR12 warm ladders, LP lowpass, BP bandpass, HP highpass, NOTCH, VOWEL (talking)',
   'syn.noise.color': 'Noise colour: dark rumble, pink, or bright hiss', 'syn.noise.level': 'How much noise: breath and grit', 'syn.sub.level': 'A clean sub one or two octaves below',

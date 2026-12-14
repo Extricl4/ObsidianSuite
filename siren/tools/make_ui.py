@@ -14,7 +14,7 @@ for d in ('fonts',):
 shutil.copy(os.path.join(HERE, 'ui/grain.png'), OUT)
 
 p = os.path.join(OUT, 'index.html'); h = open(p).read()
-h = h.replace('<title>Obsidian Amp Sim Demo</title>', '<title>SIREN</title><meta name="claude:search" content="SIREN, a wavetable synth instrument with two oscillators, sub and noise, seven filters, amp and filter envelopes, LFO and ten effects. Play it with the on-screen keyboard or computer keys; dark hardware-style faceplate with machined knobs. Like a VST synth plugin for a DAW piano roll.">', 1)
+h = h.replace('<title>Obsidian Amp Sim Demo</title>', '<title>Obsidian Synth</title><meta name="claude:search" content="Obsidian Synth, a wavetable synth instrument with two oscillators, sub and noise, seven filters, amp and filter envelopes, LFO and ten effects. Play it with the on-screen keyboard or computer keys; dark hardware-style faceplate with machined knobs. Like a VST synth plugin for a DAW piano roll.">', 1)
 shell = r"""<style>
 /* SYNTH only: the app stays (it runs the synth page) but off screen; the device sits alone in the window */
 #app { position: fixed !important; left: -40000px !important; top: 0 !important; opacity: 0 !important; pointer-events: none !important; }
