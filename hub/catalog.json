@@ -1,0 +1,13 @@
+{
+  "comment": "The instruments Obsidian Hub knows. The hub reads this file from the 'hub' branch on GitHub at start-up, so a new instrument added here shows up in every hub without a new hub build. 'tag' is the release tag prefix: a release <tag><n> with an asset ending in -Windows-VST3.zip is installable, the highest <n> is the newest.",
+  "instruments": [
+    { "id": "synth", "name": "Obsidian Synth", "kind": "SYNTH", "tag": "synth-build-", "vst3": "Obsidian Synth.vst3", "accent": "#e8d9b5",
+      "description": "SIREN on its own: 83 presets from heavenly pads and keys to bass, leads and horror sounds." },
+    { "id": "ambience", "name": "Obsidian Ambience", "kind": "ATMOSPHERE", "tag": "ambience-build-", "vst3": "Obsidian Ambience.vst3", "accent": "#a9c4e0",
+      "description": "AETHER's drones, strings, choirs and shimmer, played from your piano roll." },
+    { "id": "orpheus", "name": "ORPHEUS", "kind": "CHORD SYNTH", "tag": "orpheus-build-", "vst3": "ORPHEUS.vst3", "accent": "#b9a6ff",
+      "description": "SIREN's sound with gliding chord lines that you draw. Follows your DAW's play and stop." },
+    { "id": "thallstep", "name": "Thallstep", "kind": "BASS MUSIC", "tag": "thallstep-build-", "vst3": "Thallstep.vst3", "accent": "#ff7a59",
+      "description": "Hardstyle, hardtekk, dubstep and thall kicks, basses, leads and FX on your keys, or as a kit." }
+  ]
+}
