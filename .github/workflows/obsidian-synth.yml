@@ -1,7 +1,8 @@
 # Builds Obsidian Synth (the SIREN synth as its own instrument) for Windows on every push to the "siren" branch:
 # the VST3 instrument and the standalone app, after the offline engine test passes.
-# Download them from the run's "Artifacts" box (Actions tab). Nothing is published as a release, and
-# the Obsidian app's own builds (plugin.yml, on main) are not touched.
+# Download them from the run's "Artifacts" box (Actions tab). Every build is also published as a pre-release
+# "synth-build-<n>" (VST3 zip + installer) that Obsidian Hub installs and updates from. The Obsidian app's own
+# builds (plugin.yml, on main) and its UPDATE are not touched.
 name: Obsidian Synth (Windows)
 
 on:
@@ -11,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   windows:
@@ -59,8 +60,47 @@ jobs:
           New-Item -ItemType Directory -Force "dist\Obsidian Synth\sounds" | Out-Null
           Copy-Item test-out\01-default-note.wav, test-out\02-chord.wav, test-out\05-presets.wav "dist\Obsidian Synth\sounds\"
           echo "OBS_VERSION=$v" >> $env:GITHUB_ENV
+          echo "PKG_VERSION=$v" >> $env:GITHUB_ENV
+          # for Obsidian Hub: the .vst3 at the top of the zip
+          New-Item -ItemType Directory -Force "dist\hubzip" | Out-Null
+          Copy-Item -Recurse "dist\Obsidian Synth\Obsidian Synth.vst3" "dist\hubzip\"
+          Copy-Item siren\README.md, test.log "dist\hubzip\"
+          Compress-Archive -Path "dist\hubzip\*" -DestinationPath "dist\ObsidianSynth-$v-Windows-VST3.zip" -Force
+
+      - name: Installer
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress | Out-Null; $env:Path += ";C:\Program Files (x86)\Inno Setup 6" }
+          iscc /DAppVersion=$env:PKG_VERSION /DBuild=$env:GITHUB_RUN_NUMBER /DSourceDir="$pwd\dist\hubzip" /O"$pwd\dist" siren\installer\ObsidianSynth.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - uses: actions/upload-artifact@v4
         with:
           name: Obsidian-Synth-${{ env.OBS_VERSION }}-Windows
           path: dist/Obsidian Synth
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ObsidianSynth-release-files
+          path: |
+            dist/*.zip
+            dist/*.exe
+
+      - name: Publish build (the hub installs and updates from these)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = $env:PKG_VERSION; $n = $env:GITHUB_RUN_NUMBER
+          $files = @(Get-ChildItem dist\*-Windows-VST3.zip, dist\*-Setup.exe, dist\*-clips.zip -ErrorAction SilentlyContinue)
+          if (-not ($files | Where-Object { $_.Name -like '*-Windows-VST3.zip' })) { Write-Host "::error::no VST3 zip to publish"; exit 1 }
+          # checksums: Obsidian Hub refuses a download that doesn't match
+          $sha = ($files | ForEach-Object { "sha256: $($_.Name) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())" }) -join "`n"
+          $notes = "Obsidian Synth $v, build $n (branch $env:GITHUB_REF_NAME).`n`nEasiest: open **Obsidian Hub** in your DAW, it installs and updates this for you.`nOr run the Setup.exe (installs into C:\Program Files\Common Files\VST3), or unzip the VST3 zip there yourself.`n`n<!-- hub`n$sha`n-->"
+          $notes | Set-Content -Encoding utf8 notes.md
+          # a pre-release: Obsidian Amp Suite's own UPDATE never picks it up
+          gh release create "synth-build-$n" @($files | ForEach-Object { $_.FullName }) --title "Obsidian Synth $v (build $n)" --notes-file notes.md --target $env:GITHUB_SHA --prerelease --latest=false
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # keep the newest 5
+          $old = gh release list --limit 200 --json tagName,createdAt | ConvertFrom-Json | Where-Object { $_.tagName -like 'synth-build-*' } | Sort-Object createdAt -Descending | Select-Object -Skip 5
+          foreach ($r in $old) { gh release delete $r.tagName --cleanup-tag --yes }
