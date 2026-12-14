@@ -33,7 +33,7 @@ private:
     std::vector<juce::String> ids;
     std::unique_ptr<std::atomic<bool>[]> dirty;
     std::atomic<bool> anyDirty { false };
-    bool pageReady = false;
+    bool pageReady = false; int setLogged = 0;
     int lastEv = -1; juce::Array<int> lastNotes; float lastAct[3] {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AmbienceEditor)

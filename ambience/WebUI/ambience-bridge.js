@@ -50,14 +50,58 @@ function call(cmd, ...args) {
 const on = (ev, fn) => J.backend.addEventListener(ev, p => safe(ev, () => fn(p)));
 window.ambience = { call, on };
 
+/* ---------------------------------------------------------------- diagnostics
+   Errors and milestones go to the plugin's log (%APPDATA%\Obsidian Ambience\ui-log.txt), and a small
+   ENGINE light in the title bar shows the connection: grey waiting, green connected, red no answer.
+   Click it to see the page's errors. */
+const errors = [];
+const log = msg => { try { call('log', String(msg).slice(0, 600)); } catch (e) {} };
+addEventListener('error', e => { const m = (e.message || 'error') + ' @ ' + (e.filename || '').split('/').pop() + ':' + (e.lineno || 0); errors.push(m); log('ERROR ' + m); badge(); });
+addEventListener('unhandledrejection', e => { const m = 'promise: ' + ((e.reason && (e.reason.stack || e.reason.message)) || e.reason); errors.push(m); log('ERROR ' + m); badge(); });
+const origErr = console.error.bind(console);
+console.error = (...a) => { const m = a.map(x => (x && x.stack) || String(x)).join(' '); errors.push(m); log('console.error ' + m); badge(); origErr(...a); };
+let state = 'waiting', badgeEl = null;
+function badge(s) {
+  if (s) state = s;
+  const bar = document.querySelector('#ob-bar .right');
+  if (bar && !badgeEl) {
+    badgeEl = document.createElement('button');
+    badgeEl.style.cssText = 'display:flex;align-items:center;gap:7px;border:none;background:none;cursor:pointer;font:inherit;color:inherit;letter-spacing:.16em;padding:0';
+    badgeEl.innerHTML = '<em style="width:6px;height:6px;border-radius:50%;display:block"></em><span>ENGINE</span>';
+    badgeEl.onclick = () => alertBox();
+    bar.insertBefore(badgeEl, bar.firstChild);
+  }
+  if (!badgeEl) return;
+  const c = state === 'ok' ? '#5dd39e' : state === 'fail' ? '#ff5a5a' : '#6f6f76';
+  badgeEl.querySelector('em').style.background = c;
+  badgeEl.querySelector('em').style.boxShadow = state === 'ok' ? '0 0 6px ' + c : 'none';
+  badgeEl.querySelector('span').textContent = 'ENGINE' + (errors.length ? ' · ' + errors.length + ' ERR' : '');
+  badgeEl.title = state === 'ok' ? 'Connected to the sound engine' : state === 'fail' ? 'No answer from the sound engine' : 'Connecting...';
+}
+function alertBox() {
+  let box = document.getElementById('amb-diag');
+  if (box) { box.remove(); return; }
+  box = document.createElement('pre'); box.id = 'amb-diag';
+  box.style.cssText = 'position:fixed;left:20px;top:60px;right:20px;max-height:70vh;overflow:auto;z-index:99999;background:#0b0b0c;color:#e9e6df;border:1px solid #333;border-radius:10px;padding:16px;font:12px/1.5 Consolas,monospace;white-space:pre-wrap';
+  box.textContent = 'Engine: ' + state + '\nErrors (' + errors.length + '):\n' + (errors.join('\n\n') || '(none)') + '\n\nClick here to close.';
+  box.onclick = () => box.remove();
+  document.body.appendChild(box);
+}
+log('bridge loaded (' + navigator.userAgent + ', ' + innerWidth + 'x' + innerHeight + ')');
+
 /* ---------------------------------------------------------------- start */
 function whenReady(fn) {
-  const t = setInterval(() => { if (window.__sirenKit && window.__sirenKit.set && window.obsAmbience) { clearInterval(t); fn(); } }, 30);
+  const t0 = Date.now(); let warned = false;
+  const t = setInterval(() => {
+    if (window.__sirenKit && window.__sirenKit.set && window.obsAmbience) { clearInterval(t); log('page built in ' + (Date.now() - t0) + ' ms'); badge(); safe('start', fn); return; }
+    if (!warned && Date.now() - t0 > 6000) { warned = true; log('still waiting for the page: kit ' + !!window.__sirenKit + ', title bar ' + !!window.obsAmbience + ', readyState ' + document.readyState); }
+  }, 30);
 }
 whenReady(async () => {
   const K = window.__sirenKit;
   const st = await call('ready');
-  if (!st || !st.params) { console.error('[ambience] no answer from the engine'); return; }
+  if (!st || !st.params) { badge('fail'); console.error('[ambience] no answer from the engine'); return; }
+  log('engine answered: ' + st.params.length + ' settings');
   const ids = new Set();
   // the engine's defaults are the ones that count (double-click, RESET), and its values win
   st.params.forEach(p => { ids.add(p.id); if (K.P[p.id]) K.P[p.id].def = p.def; });
@@ -78,8 +122,10 @@ whenReady(async () => {
   let dragging = false; const gesture = new Set();
   document.addEventListener('pointerdown', () => { dragging = true; }, true);
   addEventListener('pointerup', () => { dragging = false; setTimeout(() => { gesture.forEach(id => call('endGesture', id)); gesture.clear(); }, 0); }, true);
+  let sent = 0;
   K.onChange((id, v, from) => {
     if (from === 'plugin' || !ids.has(id)) return;
+    if (++sent <= 3) log('sending ' + id + ' = ' + K.S[id] + ' (' + from + ')');
     if (dragging && from === 'ui' && !gesture.has(id)) { gesture.add(id); call('beginGesture', id); }
     call('setParam', id, +K.S[id]);
   });
@@ -91,6 +137,7 @@ whenReady(async () => {
     if (window.obsAmbience) window.obsAmbience.showNotes(m.notes || []);
   });
   if (window.obsAmbience) window.obsAmbience.redraw();
+  badge('ok');
   call('uiReady');
 });
 })();

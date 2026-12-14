@@ -104,3 +104,13 @@ target_compile_definitions(AmbienceTest PRIVATE $<TARGET_PROPERTY:ObsidianAmbien
 if(MSVC)
     target_compile_options(AmbienceTest PRIVATE /wd4244 /wd4267 /wd4305 /wd4100)
 endif()
+
+# The window on its own, for checking the page and its bridge (OBS_WINDOW_CHECK=ON; development only).
+option(OBS_WINDOW_CHECK "Build WindowCheck" OFF)
+if(OBS_WINDOW_CHECK)
+    add_executable(WindowCheck "${CMAKE_CURRENT_SOURCE_DIR}/Tests/WindowCheck.cpp")
+    target_link_libraries(WindowCheck PRIVATE ObsidianAmbience)
+    target_include_directories(WindowCheck PRIVATE $<TARGET_PROPERTY:ObsidianAmbience,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(WindowCheck PRIVATE $<TARGET_PROPERTY:ObsidianAmbience,COMPILE_DEFINITIONS>
+        JUCE_APPLICATION_NAME_STRING="WindowCheck" JUCE_APPLICATION_VERSION_STRING="1")
+endif()

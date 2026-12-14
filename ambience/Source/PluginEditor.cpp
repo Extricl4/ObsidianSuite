@@ -19,6 +19,19 @@ juce::String mimeFor (const juce::String& name)
     if (ext == "png")  return "image/png";
     return "application/octet-stream";
 }
+/** The window's log: %APPDATA%\Obsidian Ambience\ui-log.txt (new each time the window opens).
+    What the page asked for, what the engine answered, errors from the page. For finding problems
+    on a PC we can't see; capped so it never grows big. */
+juce::File logFile() { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Obsidian Ambience").getChildFile ("ui-log.txt"); }
+juce::CriticalSection logLock; int logLines = 0;
+void uiLog (const juce::String& line, bool fresh = false)
+{
+    const juce::ScopedLock l (logLock);
+    auto f = logFile();
+    if (fresh) { f.getParentDirectory().createDirectory(); f.replaceWithText (""); logLines = 0; }
+    if (++logLines > 3000) return;
+    f.appendText (juce::Time::getCurrentTime().formatted ("%H:%M:%S ") + line + "\n", false, false, "\n");
+}
 juce::var obj (std::initializer_list<std::pair<const char*, juce::var>> items)
 {
     auto* o = new juce::DynamicObject();
@@ -35,6 +48,8 @@ AmbienceEditor::AmbienceEditor (AmbienceProcessor& p)
     dirty.reset (new std::atomic<bool>[ids.size()]);
     for (size_t i = 0; i < ids.size(); ++i) { dirty[i].store (false); proc.state().addParameterListener (ids[i], this); }
 
+    uiLog ("Obsidian Ambience " + AmbienceProcessor::versionString() + ": window opening (" + juce::SystemStats::getOperatingSystemName()
+           + ", host " + juce::PluginHostType().getHostDescription() + ")", true);
     using WBC = juce::WebBrowserComponent;
     auto options = WBC::Options{}
        #if JUCE_WINDOWS
@@ -76,6 +91,7 @@ AmbienceEditor::AmbienceEditor (AmbienceProcessor& p)
 
     if (WBC::areOptionsSupported (options))
     {
+        uiLog ("web view supported: creating it");
         web = std::make_unique<WBC> (options);
         addAndMakeVisible (*web);
        #if JUCE_LINUX
@@ -91,6 +107,7 @@ AmbienceEditor::AmbienceEditor (AmbienceProcessor& p)
     }
     else
     {
+        uiLog ("web view NOT supported (no WebView2 runtime?)");
         fallbackMessage = "Obsidian Ambience needs the Microsoft Edge WebView2 Runtime to show its window.\n"
                           "It is part of Windows 11; on older systems install it from\n"
                           "https://developer.microsoft.com/microsoft-edge/webview2\n\n"
@@ -146,8 +163,12 @@ juce::var AmbienceEditor::readyState()
 void AmbienceEditor::handle (const juce::String& cmd, const juce::Array<juce::var>& args, Completion done)
 {
     auto param = [this, &args] () -> juce::RangedAudioParameter* { return args.isEmpty() ? nullptr : proc.state().getParameter (args[0].toString()); };
-    if (cmd == "ready")      { done (readyState()); return; }
-    if (cmd == "uiReady")    { pageReady = true; done (true); return; }
+    if (cmd == "log")        { uiLog ("page: " + (args.isEmpty() ? juce::String() : args[0].toString())); done (true); return; }
+    if (cmd == "ready")      { uiLog ("page asked for its state: answering " + juce::String ((int) paramInfos().size()) + " settings"); done (readyState()); return; }
+    if (cmd == "uiReady")    { uiLog ("page is connected"); pageReady = true; done (true); return; }
+    if (cmd != "setParam" || ++setLogged <= 40)
+        uiLog ("call " + cmd + (args.isEmpty() ? juce::String() : " " + args[0].toString()) + (args.size() > 1 ? " " + args[1].toString() : juce::String())
+               + (cmd == "setParam" && param() == nullptr ? "  (unknown setting!)" : juce::String()));
     if (cmd == "setParam")
     {
         if (auto* p = param(); p != nullptr && args.size() > 1)
@@ -201,6 +222,7 @@ std::optional<juce::WebBrowserComponent::Resource> AmbienceEditor::provide (cons
             if (const char* d = AmbienceAssets::getNamedResource (AmbienceAssets::namedResourceList[i], size)) mb.append (d, (size_t) size);
             break;
         }
+    uiLog ("page asks for " + url + (mb.isEmpty() ? "  -> not found" : "  -> " + juce::String ((int) mb.getSize()) + " bytes"));
     if (mb.isEmpty()) return std::nullopt;
     if (name == "obsidian-ambience.html")
     {
