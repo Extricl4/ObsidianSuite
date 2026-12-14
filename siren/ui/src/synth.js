@@ -53,7 +53,7 @@ const DEFS = [
   ['syn.vmode', 'choice', 0, 2, 0, 'Poly|Mono|Legato'], ['syn.poly', 'int', 1, 16, 8, 'voices'], ['syn.bendr', 'choice', 0, 3, 0, '±2|±7|±12|±24'],         /* the preset's level trim (presets are level-matched; no knob) */
   ['syn.power', 'bool', 0, 1, 1],                 /* SIREN's own POWER (the SYNTH tab bypasses SIREN and AETHER together) */
   /* ORPHEUS standalone: DOUBLER, WIDTH and the EFFECTS (sirenfx.js), in the order they sit in the sound */
-  ['syn.fx.on', 'bool', 0, 1, 1],                 /* the EFFECTS section's own ON: all ten effects at once */
+  ['syn.fx.on', 'bool', 0, 1, 0],                 /* the EFFECTS section's own ON: all ten effects at once */
   ['syn.fx.dbl', 'bool', 0, 1, 0], ['syn.fx.width', 'f', 0, 200, 100, '%', 1],
   ['syn.fx.drv.on', 'bool', 0, 1, 0], ['syn.fx.drv.amt', 'f', 0, 100, 40, '%', 1], ['syn.fx.drv.tone', 'f', 0, 100, 50, '%', 1], ['syn.fx.drv.mix', 'f', 0, 100, 100, '%', 1], ['syn.fx.drv.mode', 'choice', 0, 1, 0, 'Tube|Fuzz'],
   ['syn.fx.cru.on', 'bool', 0, 1, 0], ['syn.fx.cru.bits', 'int', 2, 12, 6, 'bits'], ['syn.fx.cru.rate', 'log', 1000, 48000, 12000, 'Hz'], ['syn.fx.cru.mix', 'f', 0, 100, 100, '%', 1],
@@ -174,6 +174,8 @@ const css = el('style');
 css.textContent = `
 .sy-root { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding-top: 8px; user-select: none; }
 /* ---- the device: a brushed obsidian faceplate with an inlaid frame ---- */
+.sy-ltgt button { font-size: 7.5px; letter-spacing: .06em; padding: 0 2px; }
+.sy-lcap { display: block; flex: none; font-size: 7.5px; letter-spacing: .2em; color: #6f6f76; }
 .sy-dev { --h-amp: #a6e36b; --h-osc: #3fd0c0; --h-oscb: #6fa8ff; --h-sub: #b48cff; --h-flt: #f2b14c; --h-env: #ff7b8c; --h-mot: #7cc6ff;
   width: 1320px; height: 572px; box-sizing: border-box; position: relative; border-radius: 22px;
   background: radial-gradient(90% 60% at 25% 0%, rgba(255,255,255,.07), transparent 60%), repeating-linear-gradient(90deg, rgba(255,255,255,.014) 0 1px, transparent 1px 3px), linear-gradient(172deg, #232327, #141416 55%, #0e0e10);
@@ -185,6 +187,7 @@ css.textContent = `
 /* ---- top strip: hardware controls ---- */
 .sy-top { position: absolute; left: 40px; right: 40px; top: 20px; height: 128px; display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
 .sy-tg-l, .sy-tg-r { flex: 1; min-width: 0; display: flex; align-items: flex-start; justify-content: space-between; }
+.sy-tg-l { padding-right: 24px; } .sy-tg-r { justify-content: space-evenly; padding-left: 24px; }
 /* page switch (SIREN | AETHER), above the display in the middle of the strip */
 .sy-midi { position: absolute; z-index: 6; left: 50%; top: 21px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; height: 19px; padding: 0 12px; border-radius: 8px; background: #08080a; box-shadow: inset 0 1px 3px rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.05); font-size: 8px; font-weight: 600; letter-spacing: .26em; color: #6f6f76; }
 .sy-midi i { width: 5px; height: 5px; border-radius: 50%; background: #2c2c31; transition: background .25s, box-shadow .25s; }
@@ -755,19 +758,18 @@ onChange(i => { if (i === 'syn.vmode') set('syn.legato', Math.round(S['syn.vmode
 stripGroups(topStrip, [powerW,
   mknob('syn.glide', 'GLIDE', { tip: 'Slide time between notes (MONO and LEGATO; in POLY only when notes overlap with LEGATO off it does nothing)' }),
   sel('syn.char', 'CHARACTER', ['CLEAN', 'ANALOG', '8-BIT', 'VHS'], { span: 180, tip: 'Clean, warm analog drift, chiptune, or wobbly tape' }),
-  vmodeW], ledW, [dblW,
+  vmodeW], ledW, [
+  mknob('syn.dyn', 'VELOCITY', { tip: 'How much harder notes (higher velocity) play louder and brighter. 0%: every note the same' }),
   mknob('syn.fx.width', 'WIDTH', { tip: 'Stereo width: 0% mono, 100% as it is, 200% extra wide' }),
-  mknob('syn.space', 'SPACE', { tip: 'Stereo echoes and room' }),
   mknob('syn.level', 'OUTPUT')]);
 onChange(i => { if (i === 'syn.hold') holdW._draw(); if (i === 'syn.post') postW._draw(); });
 /* playing settings, behind the display */
 const pop = el('div', 'sy-pop sy-siren');
 pop.innerHTML = '<h4>PLAYING</h4>';
 const popRow1 = row([pill('syn.poly', 'VOICES', { tip: 'How many notes can ring at once in POLY (old notes let go first)', fmt: () => Math.round(S['syn.poly']) }), pill('syn.bendr', 'PITCH BEND', { tip: 'How far the pitch wheel bends: a tone, a fifth, an octave or two' }), pill('syn.tune', 'TUNING', { fmt: () => 'A ' + Math.round(S['syn.tune']) + ' Hz' })]);
-const popRow2 = el('div', 'sy-knobs'); popRow2.style.gap = '18px';
-popRow2.append(knob('syn.dyn', { label: 'VELOCITY', size: 36, tip: 'How much harder notes (higher velocity) play louder and brighter. 0%: every note the same' }));
+const popRow2 = null;
 const popRow3 = row([el('span', 'sy-hint', 'The mod wheel adds vibrato · the pitch wheel bends')]);
-pop.append(popRow1, popRow2, popRow3);
+pop.append(popRow1, popRow3);
 dev.appendChild(pop);
 led.addEventListener('click', e => { e.stopPropagation(); pop.classList.toggle('show'); });
 document.addEventListener('pointerdown', e => { if (pop.classList.contains('show') && !pop.contains(e.target) && !led.contains(e.target)) pop.classList.remove('show'); });
@@ -870,7 +872,7 @@ cFlt._b.append(fType, gapV(8), fScr, gapV(8),
   fScr.addEventListener('dblclick', () => { set('syn.flt.cutoff', P['syn.flt.cutoff'].def, 'ui'); set('syn.flt.res', P['syn.flt.res'].def, 'ui'); }); }
 
 /* ENVELOPE: one graph, AMP or FILTER */
-const cEnv = section('', 240, 'var(--h-env)');
+const cEnv = section('', 300, 'var(--h-env)');
 cEnv._h.replaceChildren();
 let envSel = 0;
 const envTabs = el('div', 'sy-tabs');
@@ -965,11 +967,11 @@ function buildEnvKnobs() {
 }
 
 /* MOTION: ARP or LFO */
-const cMot = section('', 336, 'var(--h-mot)');
+const cMot = section('', 276, 'var(--h-mot)');
 cMot._h.replaceChildren();
 let mtab = 0;
 const mtabs = el('div', 'sy-tabs');
-['EFFECTS', 'LFO'].forEach((n, i) => { const b = el('button', 'sy-tab', '<i></i>' + n); b.style.setProperty('--tc', 'var(--h-mot)'); b.onclick = () => showMot(i); mtabs.appendChild(b); });
+['EFFECTS', 'LFO'].forEach((n, i) => { const b = el('button', 'sy-tab', '<i></i>' + n); if (!i) b.style.display = 'none'; b.style.setProperty('--tc', 'var(--h-mot)'); b.onclick = () => showMot(i); mtabs.appendChild(b); });
 const motRight = el('div'); motRight.style.cssText = 'display: flex; align-items: center; gap: 8px';
 cMot._h.append(mtabs, el('span', 'sy-sp'), motRight);
 /* arp view */
@@ -992,11 +994,11 @@ arpView.querySelector('.sy-seg[data-param="syn.arp.rate"]').title = 'Note value 
 arpView.querySelector('.sy-seg[data-param="syn.arp.rate"]').classList.add('tight');
 /* lfo view */
 const lfoView = el('div'); lfoView.style.cssText = 'display: flex; flex-direction: column; flex: 1';
-const lScr = el('div', 'sy-vis'); lScr.style.height = '48px'; const lCv = el('canvas'); lScr.appendChild(lCv);
+const lScr = el('div', 'sy-vis'); lScr.style.height = '92px'; const lCv = el('canvas'); lScr.appendChild(lCv);
 const lRate = knob('syn.lfo.rate', { label: 'RATE', size: 34 }), lDiv = knob('syn.lfo.div', { label: 'RATE', size: 34, tip: 'Rate in note values (synced to the tempo)' });
 const lKnobs = el('div', 'sy-knobs');
-lfoView.append(seg('syn.lfo.shape', null, { icons: ['sine', 'tri', 'saw', 'sq', 'rnd', 'drift'] }), gapV(8), lScr, gapV(12), lKnobs, gapV(12),
-  seg('syn.lfo.target', ['VIBRATO', 'WAH', 'SHAPE', 'TREMOLO', 'PAN'], { small: true }));
+const lTgt = seg('syn.lfo.target', ['VIBRATO', 'WAH', 'SHAPE', 'TREMOLO', 'PAN'], { small: true }); lTgt.classList.add('sy-ltgt');
+lfoView.append(seg('syn.lfo.shape', null, { icons: ['sine', 'tri', 'saw', 'sq', 'rnd', 'drift'] }), gapV(8), lScr, gapV(8), el('span', 'sy-lbl sy-lcap', 'MOVES'), gapV(4), lTgt, gapV(12), lKnobs);
 const lK = () => lKnobs.replaceChildren(on('syn.lfo.sync') ? lDiv : lRate, knob('syn.lfo.depth', { label: 'DEPTH', size: 34 }), knob('syn.lfo.fade', { label: 'FADE IN', size: 34, tip: 'The LFO fades in after each new note (delayed vibrato)' }));
 lK(); onChange(i => { if (i === 'syn.lfo.sync') lK(); });
 const arpOnT = toggle('syn.arp.on', 'Arpeggiator on'), lfoSync = chip('syn.lfo.sync', 'SYNC', 'Lock the LFO to the tempo');
@@ -1936,12 +1938,15 @@ dev.appendChild(midiLed);
 let page = 'siren', midiT = 0;
 kit.midiBlink = () => { midiLed.classList.add('lit'); clearTimeout(midiT); midiT = setTimeout(() => midiLed.classList.remove('lit'), 140); };
 function showPage() { pop.classList.remove('show'); prOpen(false); setTimeout(redrawAll, 20); }
+const DRY = { 'syn.fx.on': 0, 'syn.fx.dbl': 0, 'syn.space': 0 };
+Object.keys(DRY).forEach(id => { if (S[id] !== DRY[id]) set(id, DRY[id], 'preset'); });
+onChange(id => { if (id in DRY && S[id] !== DRY[id]) setTimeout(() => set(id, DRY[id], 'preset'), 0); });
 kit.showPage = showPage; kit.page = () => page;
 window.obsSynth.showPage = showPage;
 window.__sirenKit = kit;
 
 /* ------------------------------------------------------------ start */
-buildEnvKnobs(); showEnv(0); showTab(0); tabDots(); showMot(0); motDots(); drawLane();
+buildEnvKnobs(); showEnv(0); showTab(0); tabDots(); showMot(1); motDots(); drawLane();
 setTimeout(redrawAll, 60);
 setTimeout(() => { showPage(page); }, 0);
 })();
