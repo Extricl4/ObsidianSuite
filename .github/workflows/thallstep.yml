@@ -1,0 +1,88 @@
+# Builds Thallstep (thallstep/) for Windows: the VST3 instrument, its offline test with listening clips,
+# a zip and an installer, published as a pre-release "thallstep-build-<n>" that Obsidian Hub installs.
+name: Thallstep (Windows)
+
+on:
+  push:
+    branches: [ thallstep ]
+    paths: [ 'thallstep/**', '.github/workflows/thallstep.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache JUCE
+        uses: actions/cache@v4
+        with:
+          path: build-thall/_deps
+          key: thall-deps-${{ runner.os }}-${{ hashFiles('thallstep/CMakeLists.txt') }}
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          cmake -S thallstep -B build-thall -A x64 *>&1 | Tee-Object -FilePath configure.log
+          if ($LASTEXITCODE -ne 0) { Get-Content configure.log | Select-Object -Last 60; exit 1 }
+
+      - name: Build VST3 + test
+        shell: pwsh
+        run: |
+          cmake --build build-thall --config Release --parallel --target Thallstep_VST3 ThallTest -- /v:minimal /clp:ErrorsOnly *>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { Get-Content build.log | Select-String -Pattern 'error' | Select-Object -First 40; exit 1 }
+
+      - name: Offline test + listening clips
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse build-thall -Filter ThallTest.exe | Select-Object -First 1
+          & $exe.FullName clips | Tee-Object -FilePath test.txt
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::$LASTEXITCODE check(s) failed"; exit 1 }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $v = (Get-Content thallstep\VERSION).Trim()
+          New-Item -ItemType Directory -Force dist\Thallstep | Out-Null
+          Copy-Item -Recurse "build-thall\Thallstep_artefacts\Release\VST3\Thallstep.vst3" "dist\Thallstep\"
+          Copy-Item thallstep\README.md, test.txt "dist\Thallstep\"
+          Compress-Archive -Path dist\Thallstep\* -DestinationPath "dist\Thallstep-$v-Windows-VST3.zip" -Force
+          Compress-Archive -Path clips\*.wav -DestinationPath "dist\Thallstep-$v-clips.zip" -Force
+          echo "PKG_VERSION=$v" >> $env:GITHUB_ENV
+
+      - name: Installer
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress | Out-Null; $env:Path += ";C:\Program Files (x86)\Inno Setup 6" }
+          iscc /DAppVersion=$env:PKG_VERSION /DBuild=$env:GITHUB_RUN_NUMBER /DSourceDir="$pwd\dist\Thallstep" /O"$pwd\dist" thallstep\installer\Thallstep.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Thallstep-${{ env.PKG_VERSION }}-Windows
+          path: |
+            dist/*.zip
+            dist/*.exe
+
+      - name: Publish build (the hub installs and updates from these)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = $env:PKG_VERSION; $n = $env:GITHUB_RUN_NUMBER
+          $files = @(Get-ChildItem dist\*-Windows-VST3.zip, dist\*-Setup.exe, dist\*-clips.zip -ErrorAction SilentlyContinue)
+          if (-not ($files | Where-Object { $_.Name -like '*-Windows-VST3.zip' })) { Write-Host "::error::no VST3 zip to publish"; exit 1 }
+          # checksums: Obsidian Hub refuses a download that doesn't match
+          $sha = ($files | ForEach-Object { "sha256: $($_.Name) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())" }) -join "`n"
+          $notes = "Thallstep $v, build $n (branch $env:GITHUB_REF_NAME).`n`nEasiest: open **Obsidian Hub** in your DAW, it installs and updates this for you.`nOr run the Setup.exe (installs into C:\Program Files\Common Files\VST3), or unzip the VST3 zip there yourself.`n`n<!-- hub`n$sha`n-->"
+          $notes | Set-Content -Encoding utf8 notes.md
+          # a pre-release: Obsidian Amp Suite's own UPDATE never picks it up
+          gh release create "thallstep-build-$n" @($files | ForEach-Object { $_.FullName }) --title "Thallstep $v (build $n)" --notes-file notes.md --target $env:GITHUB_SHA --prerelease --latest=false
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # keep the newest 5
+          $old = gh release list --limit 200 --json tagName,createdAt | ConvertFrom-Json | Where-Object { $_.tagName -like 'thallstep-build-*' } | Sort-Object createdAt -Descending | Select-Object -Skip 5
+          foreach ($r in $old) { gh release delete $r.tagName --cleanup-tag --yes }
